@@ -932,6 +932,19 @@
             <!-- rows injected by smartquote.js so labels + rate keys stay in one place -->
           </div>
 
+          <!-- Materials You're Supplying -->
+          <div class="sq-materials">
+            <div class="sq-materials-head">
+              <h3 class="calc-section-title">Materials You&rsquo;re Supplying</h3>
+              <button type="button" class="sq-add-btn" data-add-mat="brick">+ Add material</button>
+            </div>
+            <div class="sq-mat-rows" data-mat-rows="brick"></div>
+            <div class="sq-mat-foot" data-mat-foot="brick" hidden>
+              <span class="sq-row-lbl">Materials subtotal</span>
+              <span class="sq-row-val" data-mat-total="brick">$0.00</span>
+            </div>
+          </div>
+
           <!-- Footer (live) -->
           <div class="sq-footer">
             <div class="sq-row">
@@ -1011,6 +1024,19 @@
             </div>
           </div>
 
+          <!-- Materials You're Supplying -->
+          <div class="sq-materials">
+            <div class="sq-materials-head">
+              <h3 class="calc-section-title">Materials You&rsquo;re Supplying</h3>
+              <button type="button" class="sq-add-btn" data-add-mat="hourly">+ Add material</button>
+            </div>
+            <div class="sq-mat-rows" data-mat-rows="hourly"></div>
+            <div class="sq-mat-foot" data-mat-foot="hourly" hidden>
+              <span class="sq-row-lbl">Materials subtotal</span>
+              <span class="sq-row-val" data-mat-total="hourly">$0.00</span>
+            </div>
+          </div>
+
           <div class="sq-footer">
             <div class="sq-row">
               <span class="sq-row-lbl">Tradesmen labour</span>
@@ -1042,20 +1068,40 @@
              ══════════════════════════════════════════════════════════════ -->
         <section class="sq-pane" data-pane="crew">
 
-          <h3 class="calc-section-title">Days &amp; Crew</h3>
-          <div class="sq-row-3">
+          <!-- ── My Team builder (persistent) ──────────────────────────── -->
+          <div class="sq-team">
+            <div class="sq-team-head">
+              <h3 class="calc-section-title" style="margin:0">My Team <span class="sq-hint-inline">(saved &mdash; edit to match your real crew)</span></h3>
+              <button type="button" class="sq-add-btn" id="sqAddPerson">+ Add person</button>
+            </div>
+            <div class="sq-team-rows" id="sqTeamRows"></div>
+            <div class="sq-team-summary">
+              <span class="sq-row-lbl">Crew cost / day for this job</span>
+              <span class="sq-row-val" id="sqTeamCostPerDay">$0.00</span>
+            </div>
+          </div>
+
+          <div class="sq-row-2" style="margin-top:1rem">
             <div class="calc-field">
               <label class="calc-label">Days on site</label>
               <input type="number" id="sqCrDays" class="calc-input" min="0" step="0.5" placeholder="e.g. 5" />
             </div>
             <div class="calc-field">
-              <label class="calc-label">Crew cost / day</label>
-              <input type="number" id="sqCrCost" class="calc-input sq-rate" data-rate-key="crewCost" min="0" step="50" />
-              <p class="sq-helper">Wages, super, insurance &amp; overheads. Editable per quote for split-crew days.</p>
-            </div>
-            <div class="calc-field">
               <label class="calc-label">Profit target / day</label>
               <input type="number" id="sqCrProfit" class="calc-input sq-rate" data-rate-key="profitTarget" min="0" step="50" />
+            </div>
+          </div>
+
+          <!-- Materials You're Supplying -->
+          <div class="sq-materials">
+            <div class="sq-materials-head">
+              <h3 class="calc-section-title">Materials You&rsquo;re Supplying</h3>
+              <button type="button" class="sq-add-btn" data-add-mat="crew">+ Add material</button>
+            </div>
+            <div class="sq-mat-rows" data-mat-rows="crew"></div>
+            <div class="sq-mat-foot" data-mat-foot="crew" hidden>
+              <span class="sq-row-lbl">Materials subtotal</span>
+              <span class="sq-row-val" data-mat-total="crew">$0.00</span>
             </div>
           </div>
 
@@ -1080,7 +1126,7 @@
               <span class="sq-total-lbl">TOTAL inc GST</span>
               <span class="sq-total-val" id="sqCrTotal">$0.00</span>
             </div>
-            <div class="sq-summary" id="sqCrSummary">Enter the number of days to see your quote.</div>
+            <div class="sq-summary" id="sqCrSummary">Build your crew and enter the number of days to see your quote.</div>
           </div>
 
           <button class="calc-run-btn sq-pdf-btn" data-pdf="crew">&#128196; Save &amp; Generate Quote PDF</button>

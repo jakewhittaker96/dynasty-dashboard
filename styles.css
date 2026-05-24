@@ -6236,3 +6236,221 @@ textarea.calc-input { resize: vertical; font-family: inherit; }
   color: #1a1400;
   font-weight: 700;
 }
+
+/* ─── Remove number spinner arrows (cleaner on touch + dark theme) ────────── */
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+
+/* ─── Shared small "add" button (used for Materials + Team) ───────────────── */
+.sq-add-btn {
+  background: rgba(201,168,76,0.10);
+  border: 1px solid var(--gold-dim);
+  color: var(--gold-light);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.4rem 0.75rem;
+  border-radius: 6px;
+  cursor: pointer;
+  letter-spacing: 0.02em;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+.sq-add-btn:hover {
+  background: rgba(201,168,76,0.20);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+/* ─── Materials section (all 3 methods) ───────────────────────────────────── */
+.sq-materials {
+  margin-top: 1.25rem;
+  border: 1px solid #1f1f1f;
+  border-radius: var(--radius);
+  background: #0c0c0c;
+  padding: 0.75rem 0.9rem 0.9rem;
+}
+.sq-materials-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
+}
+.sq-materials-head .calc-section-title {
+  margin: 0 !important;
+}
+.sq-mat-rows { display: block; }
+.sq-mat-empty {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin: 0.25rem 0 0.1rem;
+  font-style: italic;
+}
+.sq-mat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 16px 80px 16px 70px 16px minmax(0, 0.9fr) 28px;
+  gap: 0.3rem;
+  align-items: center;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid #161616;
+}
+.sq-mat-row:last-child { border-bottom: none; }
+.sq-mat-row .calc-input {
+  padding: 0.35rem 0.5rem;
+  font-size: 0.82rem;
+}
+.sq-mat-row .sq-mat-cost,
+.sq-mat-row .sq-mat-markup { text-align: right; }
+.sq-mat-prefix, .sq-mat-suffix, .sq-mat-x, .sq-mat-pct, .sq-mat-eq {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-align: center;
+  user-select: none;
+}
+.sq-mat-prefix { text-align: right; padding-right: 2px; }
+.sq-mat-pct, .sq-mat-suffix { text-align: left; padding-left: 2px; }
+.sq-mat-total {
+  font-size: 0.85rem;
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding-right: 0.25rem;
+}
+.sq-mat-remove {
+  background: transparent;
+  border: 1px solid #2a2a2a;
+  color: var(--text-muted);
+  border-radius: 5px;
+  width: 26px;
+  height: 26px;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  padding: 0;
+}
+.sq-mat-remove:hover {
+  background: rgba(239,68,68,0.10);
+  border-color: rgba(239,68,68,0.40);
+  color: #f87171;
+}
+.sq-mat-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.5rem 0.25rem 0;
+  margin-top: 0.4rem;
+  border-top: 1px dashed #1f1f1f;
+}
+.sq-mat-foot .sq-row-val {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--gold-light);
+}
+@media (max-width: 600px) {
+  .sq-mat-row {
+    grid-template-columns: minmax(0, 1fr) 26px;
+    grid-template-rows: auto auto auto;
+    row-gap: 0.25rem;
+    column-gap: 0.5rem;
+  }
+  .sq-mat-row .sq-mat-name { grid-column: 1 / 2; grid-row: 1; }
+  .sq-mat-remove           { grid-column: 2 / 3; grid-row: 1; justify-self: end; }
+  .sq-mat-prefix, .sq-mat-cost, .sq-mat-x, .sq-mat-markup, .sq-mat-pct, .sq-mat-eq, .sq-mat-total {
+    display: inline-block;
+  }
+  .sq-mat-row .sq-mat-cost-line,
+  .sq-mat-row .sq-mat-markup-line { grid-column: 1 / -1; }
+  /* On mobile we use a flatter layout via JS injection */
+}
+
+/* ─── Team builder (M3 only) ──────────────────────────────────────────────── */
+.sq-team {
+  border: 1px solid #1f1f1f;
+  background: #0c0c0c;
+  border-radius: var(--radius);
+  padding: 0.85rem 0.9rem;
+  margin-bottom: 0.25rem;
+}
+.sq-team-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
+}
+.sq-team-rows { display: block; }
+.sq-team-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.9fr) 28px;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid #161616;
+}
+.sq-team-row:last-child { border-bottom: none; }
+.sq-team-row .calc-input {
+  padding: 0.4rem 0.55rem;
+  font-size: 0.85rem;
+}
+.sq-team-field { position: relative; }
+.sq-team-field-lbl {
+  position: absolute;
+  top: -0.55rem;
+  left: 0.4rem;
+  background: #0c0c0c;
+  padding: 0 0.3rem;
+  font-size: 0.62rem;
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-weight: 600;
+  pointer-events: none;
+}
+.sq-team-cost-input, .sq-team-qty-input { text-align: right; }
+.sq-team-remove {
+  background: transparent;
+  border: 1px solid #2a2a2a;
+  color: var(--text-muted);
+  border-radius: 5px;
+  width: 26px;
+  height: 26px;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.sq-team-remove:hover {
+  background: rgba(239,68,68,0.10);
+  border-color: rgba(239,68,68,0.40);
+  color: #f87171;
+}
+.sq-team-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 0.6rem;
+  padding: 0.6rem 0.25rem 0;
+  border-top: 1px dashed #1f1f1f;
+}
+.sq-team-summary .sq-row-val {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 600px) {
+  .sq-team-row {
+    grid-template-columns: minmax(0, 1fr) 28px;
+    grid-template-rows: auto auto auto;
+    row-gap: 0.45rem;
+    column-gap: 0.5rem;
+  }
+  .sq-team-row .sq-team-name-field { grid-column: 1 / 2; }
+  .sq-team-row .sq-team-remove     { grid-column: 2 / 3; justify-self: end; align-self: start; }
+  .sq-team-row .sq-team-cost-field,
+  .sq-team-row .sq-team-qty-field  { grid-column: 1 / -1; }
+}
