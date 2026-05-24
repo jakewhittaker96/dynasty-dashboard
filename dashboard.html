@@ -866,80 +866,226 @@
   <div id="smartQuoteOverlay" class="ai-modal-overlay" role="dialog" aria-modal="true">
     <div class="ai-modal ai-modal--wide">
       <div class="ai-modal-header">
-        <span class="ai-modal-title">&#128176; Smart Quote — Crew Cost Calculator</span>
+        <span class="ai-modal-title">&#128176; Smart Quote — Pricing Calculator</span>
         <button class="btn-modal-close" id="smartQuoteClose" aria-label="Close">&#10005;</button>
       </div>
       <div class="ai-modal-body">
-        <p class="sq-tagline">Real loaded crew costs in, recommended quote price out. Never underprice again.</p>
+        <p class="sq-tagline">Three ways to price a job. Pick whichever feels right — every rate below is editable and remembered for next time.</p>
 
-        <div class="sq-grid">
-          <!-- ── INPUTS ────────────────────────────────── -->
-          <div class="sq-col">
-            <h3 class="calc-section-title">Job Inputs</h3>
-
-            <div class="calc-field">
-              <label class="calc-label">Crew Type</label>
-              <select id="sqCrew" class="calc-input">
-                <option value="full" data-rate="3600">Full crew &mdash; ~$3,600/day loaded cost</option>
-                <option value="sub" data-rate="1700">Sub-crew (2 trowels + 1 app) &mdash; ~$1,700/day</option>
-              </select>
-            </div>
-
-            <div class="calc-field">
-              <label class="calc-label">Brick / Block Count</label>
-              <input type="number" id="sqBricks" class="calc-input" min="0" step="50" placeholder="e.g. 5000" />
-            </div>
-
-            <div class="calc-field">
-              <label class="calc-label">Bricks Laid / Day <span class="sq-hint-inline">(default 500 per bricklayer)</span></label>
-              <input type="number" id="sqLayRate" class="calc-input" min="50" step="50" value="1000" />
-              <p class="sq-helper" id="sqLayRateHelper">Full crew default: 2 brickies &times; 500/day = 1,000/day. Adjust for your crew speed.</p>
-            </div>
-
-            <div class="calc-field">
-              <label class="calc-label">Complexity Tier</label>
-              <select id="sqComplexity" class="calc-input">
-                <option value="2.0">Easy wall &mdash; &times;2.0</option>
-                <option value="2.3" selected>Standard residential face &mdash; &times;2.3</option>
-                <option value="2.5">Premium / piers / fiddly &mdash; &times;2.5</option>
-                <option value="2.8">Overhand / awkward &mdash; &times;2.8</option>
-              </select>
-            </div>
-
-            <div class="calc-field">
-              <label class="calc-label">Supply Method</label>
-              <select id="sqSupply" class="calc-input">
-                <option value="1.00" data-supply="client">Client supplies materials &mdash; no markup</option>
-                <option value="1.35" data-supply="premium">We supply premium brick &mdash; &times;1.35</option>
-                <option value="1.22" data-supply="common">We supply common brick &mdash; &times;1.22</option>
-                <option value="1.30" data-supply="consumables">Consumables only &mdash; &times;1.30</option>
-              </select>
-            </div>
-
-            <div class="calc-field" id="sqMatField">
-              <label class="calc-label">Material Cost ($ &mdash; raw, ex GST)</label>
-              <input type="number" id="sqMatCost" class="calc-input" min="0" step="50" placeholder="0" disabled />
-              <p class="sq-helper">Only used if you&rsquo;re supplying materials.</p>
-            </div>
-
-            <div class="calc-field">
-              <label class="calc-label">Contingency: <span id="sqContPct">7.5</span>%</label>
-              <input type="range" id="sqContingency" class="sq-range" min="5" max="10" step="0.5" value="7.5" />
-              <div class="sq-range-labels"><span>5%</span><span>10%</span></div>
-            </div>
-
-            <button class="calc-run-btn" id="sqRunBtn">&#9654; Calculate Smart Quote</button>
-          </div>
-
-          <!-- ── RESULTS ───────────────────────────────── -->
-          <div class="sq-col">
-            <h3 class="calc-section-title">Results</h3>
-            <div id="sqResults" class="sq-results">
-              <p class="calc-hint">Fill in the inputs and tap Calculate to see your numbers.</p>
-            </div>
-            <button class="calc-run-btn sq-pdf-btn" id="sqPdfBtn" hidden>&#128196; Generate Quote PDF</button>
-          </div>
+        <!-- ── METHOD TABS ─────────────────────────────────────────────── -->
+        <div class="sq-tabs" role="tablist" aria-label="Quote method">
+          <button class="sq-tab sq-tab--active" data-method="brick" role="tab" aria-selected="true">Per Brick + Extras</button>
+          <button class="sq-tab" data-method="hourly" role="tab" aria-selected="false">Hourly</button>
+          <button class="sq-tab" data-method="crew"   role="tab" aria-selected="false">Crew Cost + Profit</button>
         </div>
+
+        <!-- ══════════════════════════════════════════════════════════════
+             METHOD 1 — PER BRICK + EXTRAS
+             ══════════════════════════════════════════════════════════════ -->
+        <section class="sq-pane sq-pane--active" data-pane="brick">
+
+          <h3 class="calc-section-title">Bricks</h3>
+          <div class="sq-storey-toggle" role="group" aria-label="Storey">
+            <button type="button" class="sq-storey-btn sq-storey-btn--active" data-storey="single">Single storey</button>
+            <button type="button" class="sq-storey-btn" data-storey="double">Two storey</button>
+          </div>
+
+          <div class="sq-row-2">
+            <div class="calc-field">
+              <label class="calc-label">Brick count</label>
+              <input type="number" id="sqBrickQty" class="calc-input" min="0" step="50" placeholder="e.g. 5000" />
+            </div>
+            <div class="calc-field">
+              <label class="calc-label">$ per brick <span class="sq-hint-inline" id="sqBrickRateHint">(single storey)</span></label>
+              <input type="number" id="sqBrickRateActive" class="calc-input sq-rate" min="0" step="0.01" />
+            </div>
+          </div>
+
+          <details class="sq-rates-details">
+            <summary>Edit both storey rates</summary>
+            <div class="sq-row-2">
+              <div class="calc-field">
+                <label class="calc-label">Single storey $/brick</label>
+                <input type="number" class="calc-input sq-rate" data-rate-key="brickSingle" min="0" step="0.01" />
+              </div>
+              <div class="calc-field">
+                <label class="calc-label">Two storey $/brick</label>
+                <input type="number" class="calc-input sq-rate" data-rate-key="brickTwo" min="0" step="0.01" />
+              </div>
+            </div>
+          </details>
+
+          <h3 class="calc-section-title" style="margin-top:1rem">Blocks</h3>
+          <div class="sq-row-2">
+            <div class="calc-field">
+              <label class="calc-label">Block count</label>
+              <input type="number" id="sqBlockQty" class="calc-input" min="0" step="10" placeholder="0" />
+            </div>
+            <div class="calc-field">
+              <label class="calc-label">$ per block</label>
+              <input type="number" class="calc-input sq-rate" data-rate-key="block" min="0" step="0.50" />
+            </div>
+          </div>
+
+          <h3 class="calc-section-title" style="margin-top:1rem">Extras</h3>
+          <div class="sq-extras" id="sqExtras">
+            <!-- rows injected by smartquote.js so labels + rate keys stay in one place -->
+          </div>
+
+          <!-- Footer (live) -->
+          <div class="sq-footer">
+            <div class="sq-row">
+              <span class="sq-row-lbl">Subtotal (ex GST)</span>
+              <span class="sq-row-val" id="sqBrickSub">$0.00</span>
+            </div>
+            <div class="sq-row">
+              <span class="sq-row-lbl">+ GST (10%)</span>
+              <span class="sq-row-val" id="sqBrickGst">$0.00</span>
+            </div>
+            <div class="sq-total-row">
+              <span class="sq-total-lbl">TOTAL inc GST</span>
+              <span class="sq-total-val" id="sqBrickTotal">$0.00</span>
+            </div>
+          </div>
+
+          <!-- Profit Reality Check overlay -->
+          <div class="sq-reality">
+            <h3 class="calc-section-title sq-reality-title">&#9888;&#65039; Profit Reality Check</h3>
+            <p class="sq-helper" style="margin:0 0 0.75rem">Does this per-brick quote actually profit, given how long the job really takes?</p>
+            <div class="sq-row-3">
+              <div class="calc-field">
+                <label class="calc-label">Days job will really take</label>
+                <input type="number" id="sqRcDays" class="calc-input" min="0" step="0.5" placeholder="e.g. 6" />
+              </div>
+              <div class="calc-field">
+                <label class="calc-label">Crew cost / day</label>
+                <input type="number" class="calc-input sq-rate" data-rate-key="crewCost" min="0" step="50" />
+              </div>
+              <div class="calc-field">
+                <label class="calc-label">Profit target / day</label>
+                <input type="number" class="calc-input sq-rate" data-rate-key="profitTarget" min="0" step="50" />
+              </div>
+            </div>
+            <div class="sq-reality-out" id="sqRcOut">
+              <p class="calc-hint" style="padding:0.5rem 0;text-align:center">Enter days above to see whether this quote actually profits.</p>
+            </div>
+          </div>
+
+          <button class="calc-run-btn sq-pdf-btn" data-pdf="brick">&#128196; Save &amp; Generate Quote PDF</button>
+        </section>
+
+        <!-- ══════════════════════════════════════════════════════════════
+             METHOD 2 — HOURLY
+             ══════════════════════════════════════════════════════════════ -->
+        <section class="sq-pane" data-pane="hourly">
+
+          <h3 class="calc-section-title">Tradesmen</h3>
+          <div class="sq-row-3">
+            <div class="calc-field">
+              <label class="calc-label"># Tradesmen</label>
+              <input type="number" id="sqHrTrades" class="calc-input" min="0" step="1" value="2" />
+            </div>
+            <div class="calc-field">
+              <label class="calc-label">Hours each</label>
+              <input type="number" id="sqHrTradeHrs" class="calc-input" min="0" step="0.5" value="8" />
+            </div>
+            <div class="calc-field">
+              <label class="calc-label">$ / hour (per head)</label>
+              <input type="number" class="calc-input sq-rate" data-rate-key="hourlyTrade" min="0" step="5" />
+            </div>
+          </div>
+
+          <h3 class="calc-section-title" style="margin-top:1rem">Labourers <span class="sq-hint-inline">(optional)</span></h3>
+          <div class="sq-row-3">
+            <div class="calc-field">
+              <label class="calc-label"># Labourers</label>
+              <input type="number" id="sqHrLabs" class="calc-input" min="0" step="1" value="0" />
+            </div>
+            <div class="calc-field">
+              <label class="calc-label">Hours each</label>
+              <input type="number" id="sqHrLabHrs" class="calc-input" min="0" step="0.5" value="0" />
+            </div>
+            <div class="calc-field">
+              <label class="calc-label">$ / hour (per head)</label>
+              <input type="number" class="calc-input sq-rate" data-rate-key="hourlyLab" min="0" step="5" />
+            </div>
+          </div>
+
+          <div class="sq-footer">
+            <div class="sq-row">
+              <span class="sq-row-lbl">Tradesmen labour</span>
+              <span class="sq-row-val" id="sqHrTradeAmt">$0.00</span>
+            </div>
+            <div class="sq-row">
+              <span class="sq-row-lbl">Labourers labour</span>
+              <span class="sq-row-val" id="sqHrLabAmt">$0.00</span>
+            </div>
+            <div class="sq-row">
+              <span class="sq-row-lbl">Subtotal (ex GST)</span>
+              <span class="sq-row-val" id="sqHrSub">$0.00</span>
+            </div>
+            <div class="sq-row">
+              <span class="sq-row-lbl">+ GST (10%)</span>
+              <span class="sq-row-val" id="sqHrGst">$0.00</span>
+            </div>
+            <div class="sq-total-row">
+              <span class="sq-total-lbl">TOTAL inc GST</span>
+              <span class="sq-total-val" id="sqHrTotal">$0.00</span>
+            </div>
+          </div>
+
+          <button class="calc-run-btn sq-pdf-btn" data-pdf="hourly">&#128196; Save &amp; Generate Quote PDF</button>
+        </section>
+
+        <!-- ══════════════════════════════════════════════════════════════
+             METHOD 3 — CREW COST + PROFIT PER DAY
+             ══════════════════════════════════════════════════════════════ -->
+        <section class="sq-pane" data-pane="crew">
+
+          <h3 class="calc-section-title">Days &amp; Crew</h3>
+          <div class="sq-row-3">
+            <div class="calc-field">
+              <label class="calc-label">Days on site</label>
+              <input type="number" id="sqCrDays" class="calc-input" min="0" step="0.5" placeholder="e.g. 5" />
+            </div>
+            <div class="calc-field">
+              <label class="calc-label">Crew cost / day</label>
+              <input type="number" id="sqCrCost" class="calc-input sq-rate" data-rate-key="crewCost" min="0" step="50" />
+              <p class="sq-helper">Wages, super, insurance &amp; overheads. Editable per quote for split-crew days.</p>
+            </div>
+            <div class="calc-field">
+              <label class="calc-label">Profit target / day</label>
+              <input type="number" id="sqCrProfit" class="calc-input sq-rate" data-rate-key="profitTarget" min="0" step="50" />
+            </div>
+          </div>
+
+          <div class="sq-footer">
+            <div class="sq-row sq-row--cost">
+              <span class="sq-row-lbl">Your cost (days &times; crew/day)</span>
+              <span class="sq-row-val" id="sqCrCostOut">$0.00</span>
+            </div>
+            <div class="sq-row" style="color:#4ade80">
+              <span class="sq-row-lbl">Your profit (days &times; profit/day)</span>
+              <span class="sq-row-val" id="sqCrProfitOut" style="color:#4ade80">$0.00</span>
+            </div>
+            <div class="sq-headline">
+              <span class="sq-headline-lbl">Quote (ex GST)</span>
+              <div class="sq-headline-val" id="sqCrSub">$0.00</div>
+            </div>
+            <div class="sq-row">
+              <span class="sq-row-lbl">+ GST (10%)</span>
+              <span class="sq-row-val" id="sqCrGst">$0.00</span>
+            </div>
+            <div class="sq-total-row">
+              <span class="sq-total-lbl">TOTAL inc GST</span>
+              <span class="sq-total-val" id="sqCrTotal">$0.00</span>
+            </div>
+            <div class="sq-summary" id="sqCrSummary">Enter the number of days to see your quote.</div>
+          </div>
+
+          <button class="calc-run-btn sq-pdf-btn" data-pdf="crew">&#128196; Save &amp; Generate Quote PDF</button>
+        </section>
+
       </div>
     </div>
   </div>

@@ -1,9 +1,10 @@
 'use strict';
 
-// ── Smart Quote / Crew Cost Calculator ────────────────────────────────────────
-// Pricing engine: takes crew + job inputs, returns the price you should actually
-// charge based on loaded crew costs and labour multipliers. Additive — does not
-// touch the existing Quote PDF generator, just feeds numbers into it on request.
+// ── Smart Quote / Pricing Calculator ──────────────────────────────────────────
+// Three methods (Per Brick + Extras, Hourly, Crew Cost + Profit) sharing one
+// modal. All rates editable + persisted to localStorage so each brickie's price
+// sheet sticks between sessions. Every saved quote is logged to dynastyQuoteLog
+// for future analysis. PDF handoff feeds the existing Quote Generator.
 
 (function initSmartQuote() {
   const overlay  = document.getElementById('smartQuoteOverlay');
@@ -11,276 +12,490 @@
   const closeBtn = document.getElementById('smartQuoteClose');
   if (!overlay || !openBtn) return;
 
-  const crewSel   = document.getElementById('sqCrew');
-  const bricksInp = document.getElementById('sqBricks');
-  const layInp    = document.getElementById('sqLayRate');
-  const layHelp   = document.getElementById('sqLayRateHelper');
-  const compSel   = document.getElementById('sqComplexity');
-  const supplySel = document.getElementById('sqSupply');
-  const matInp    = document.getElementById('sqMatCost');
-  const matField  = document.getElementById('sqMatField');
-  const contInp   = document.getElementById('sqContingency');
-  const contPct   = document.getElementById('sqContPct');
-  const runBtn    = document.getElementById('sqRunBtn');
-  const resultsEl = document.getElementById('sqResults');
-  const pdfBtn    = document.getElementById('sqPdfBtn');
+  const RATES_KEY = 'dynastySmartQuoteRates';
+  const LOG_KEY   = 'dynastyQuoteLog';
 
-  let lastResult = null;
+  // ── Default price sheet (every brickie can override; saved per-browser) ───
+  const DEFAULT_RATES = {
+    brickSingle:   1.90,
+    brickTwo:      2.20,
+    block:         6.00,
+    sills:        50.00,
+    piers:       200.00,
+    attachedPiers: 10.00,
+    isoSmall:     30.00,
+    isoLarge:     60.00,
+    bayHalf:     150.00,
+    bayFull:     300.00,
+    gableSmall:  200.00,
+    gableLarge:  300.00,
+    stepSmall:    70.00,
+    stepLarge:   100.00,
+    hourlyTrade: 100.00,
+    hourlyLab:    50.00,
+    crewCost:   3500.00,
+    profitTarget:1000.00,
+  };
 
-  // ── Currency / number formatting ────────────────────────────────────────────
-  const fmt = (n) => '$' + (Math.round(n * 100) / 100).toLocaleString('en-AU', {
+  // Definition of every extra line — single source of truth for the rendered
+  // rows and the calculation.
+  const EXTRAS = [
+    { key: 'sills',        label: 'Sills &amp; headers',         unit: 'per m'   },
+    { key: 'piers',        label: 'Piers',                       unit: 'each'    },
+    { key: 'attachedPiers',label: 'Attached piers',              unit: 'each'    },
+    { key: 'isoSmall',     label: 'Isolated piers &lt;1m',       unit: 'each'    },
+    { key: 'isoLarge',     label: 'Isolated piers &gt;1m',       unit: 'each'    },
+    { key: 'bayHalf',      label: 'Bay window — half height',    unit: 'each'    },
+    { key: 'bayFull',      label: 'Bay window — full height',    unit: 'each'    },
+    { key: 'gableSmall',   label: 'Small gable',                 unit: 'each'    },
+    { key: 'gableLarge',   label: 'Large gable',                 unit: 'each'    },
+    { key: 'stepSmall',    label: 'Step treads ≤1200mm',         unit: 'each'    },
+    { key: 'stepLarge',    label: 'Step treads &gt;1200mm',      unit: 'each'    },
+  ];
+
+  // ── Rates load / save ─────────────────────────────────────────────────────
+  function loadRates() {
+    try {
+      const raw = localStorage.getItem(RATES_KEY);
+      if (!raw) return { ...DEFAULT_RATES };
+      const parsed = JSON.parse(raw);
+      return { ...DEFAULT_RATES, ...parsed };
+    } catch (_) {
+      return { ...DEFAULT_RATES };
+    }
+  }
+  function saveRates(rates) {
+    try { localStorage.setItem(RATES_KEY, JSON.stringify(rates)); }
+    catch (_) { /* localStorage may be disabled — calculator still works in-memory */ }
+  }
+  let rates = loadRates();
+
+  // ── Quote log ─────────────────────────────────────────────────────────────
+  function logQuote(record) {
+    try {
+      const raw = localStorage.getItem(LOG_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      arr.push({ timestamp: new Date().toISOString(), ...record });
+      // Cap the log so it doesn't grow without bound (keep last 500)
+      const trimmed = arr.length > 500 ? arr.slice(-500) : arr;
+      localStorage.setItem(LOG_KEY, JSON.stringify(trimmed));
+    } catch (_) { /* ignore */ }
+  }
+
+  // ── Formatting ────────────────────────────────────────────────────────────
+  const fmt = (n) => '$' + (Math.round((+n || 0) * 100) / 100).toLocaleString('en-AU', {
     minimumFractionDigits: 2, maximumFractionDigits: 2,
   });
-  const fmtRound = (n) => '$' + Math.round(n).toLocaleString('en-AU');
+  const fmtRound = (n) => '$' + Math.round(+n || 0).toLocaleString('en-AU');
+  const num = (el, def = 0) => {
+    if (!el) return def;
+    const v = parseFloat(el.value);
+    return isNaN(v) ? def : v;
+  };
+  const int = (el, def = 0) => {
+    if (!el) return def;
+    const v = parseInt(el.value, 10);
+    return isNaN(v) ? def : v;
+  };
 
-  // ── Open / close ────────────────────────────────────────────────────────────
+  // ── Build extras rows ─────────────────────────────────────────────────────
+  const extrasEl = document.getElementById('sqExtras');
+  if (extrasEl) {
+    extrasEl.innerHTML = EXTRAS.map(ex => `
+      <div class="sq-extra-row" data-extra="${ex.key}">
+        <div class="sq-extra-lbl">${ex.label} <span class="sq-hint-inline">(${ex.unit})</span></div>
+        <input type="number" class="calc-input" data-qty="${ex.key}" min="0" step="1" value="0" placeholder="0" />
+        <span class="sq-extra-x">×</span>
+        <input type="number" class="calc-input sq-rate" data-rate-key="${ex.key}" min="0" step="1" />
+        <span class="sq-extra-eq">=</span>
+        <span class="sq-extra-total sq-extra-total--zero" data-total="${ex.key}">$0</span>
+      </div>
+    `).join('');
+  }
+
+  // ── Hydrate every rate input from localStorage ────────────────────────────
+  function hydrateRates() {
+    overlay.querySelectorAll('input.sq-rate[data-rate-key]').forEach(inp => {
+      const key = inp.dataset.rateKey;
+      if (rates[key] != null) inp.value = rates[key];
+    });
+    syncBrickActiveRate();
+  }
+
+  // ── Persist rate edits on any change ──────────────────────────────────────
+  overlay.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains('sq-rate') && t.dataset.rateKey) {
+      const key = t.dataset.rateKey;
+      const v = parseFloat(t.value);
+      if (!isNaN(v) && v >= 0) {
+        rates[key] = v;
+        saveRates(rates);
+        // Mirror rate change across all inputs sharing the same key
+        overlay.querySelectorAll(`input.sq-rate[data-rate-key="${key}"]`).forEach(other => {
+          if (other !== t) other.value = v;
+        });
+        // Brick storey rate echoed into the "active" input
+        if (key === 'brickSingle' || key === 'brickTwo') syncBrickActiveRate();
+      }
+    }
+  });
+
+  // ── Tab switching ─────────────────────────────────────────────────────────
+  const tabs  = overlay.querySelectorAll('.sq-tab');
+  const panes = overlay.querySelectorAll('.sq-pane');
+  function setMethod(method) {
+    tabs.forEach(b => {
+      const on = b.dataset.method === method;
+      b.classList.toggle('sq-tab--active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    panes.forEach(p => p.classList.toggle('sq-pane--active', p.dataset.pane === method));
+  }
+  tabs.forEach(b => b.addEventListener('click', () => setMethod(b.dataset.method)));
+
+  // ── Open / close ──────────────────────────────────────────────────────────
   function openModal() {
+    rates = loadRates();
+    hydrateRates();
+    recalcAll();
     overlay.classList.add('is-open');
-    setTimeout(() => bricksInp?.focus(), 80);
+    setTimeout(() => document.getElementById('sqBrickQty')?.focus(), 80);
   }
   function closeModal() { overlay.classList.remove('is-open'); }
-
   openBtn.addEventListener('click', openModal);
   closeBtn?.addEventListener('click', closeModal);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
 
-  // ── Crew change → adjust default daily lay rate ─────────────────────────────
-  crewSel?.addEventListener('change', () => {
-    const isFullCrew = crewSel.value === 'full';
-    if (layInp) {
-      layInp.value = isFullCrew ? 1000 : 500;
-    }
-    if (layHelp) {
-      layHelp.textContent = isFullCrew
-        ? 'Full crew default: 2 brickies × 500/day = 1,000/day. Adjust for your crew speed.'
-        : 'Sub-crew default: 1 brickie × 500/day = 500/day (apprentice helps but doesn’t lay solo).';
-    }
+  // ═══════════════════════════════════════════════════════════════════════════
+  // METHOD 1 — PER BRICK + EXTRAS
+  // ═══════════════════════════════════════════════════════════════════════════
+  let storey = 'single';
+  const storeyBtns = overlay.querySelectorAll('.sq-storey-btn');
+  const brickQty   = document.getElementById('sqBrickQty');
+  const brickRate  = document.getElementById('sqBrickRateActive');
+  const brickHint  = document.getElementById('sqBrickRateHint');
+  const blockQty   = document.getElementById('sqBlockQty');
+
+  function syncBrickActiveRate() {
+    if (!brickRate) return;
+    brickRate.value = storey === 'double' ? rates.brickTwo : rates.brickSingle;
+    if (brickHint) brickHint.textContent = storey === 'double' ? '(two storey)' : '(single storey)';
+  }
+  storeyBtns.forEach(b => b.addEventListener('click', () => {
+    storey = b.dataset.storey;
+    storeyBtns.forEach(x => x.classList.toggle('sq-storey-btn--active', x === b));
+    syncBrickActiveRate();
+    recalcBrick();
+  }));
+
+  // When the user edits the active per-brick rate, push that back into the
+  // stored storey rate so it persists.
+  brickRate?.addEventListener('input', () => {
+    const v = parseFloat(brickRate.value);
+    if (isNaN(v) || v < 0) return;
+    const key = storey === 'double' ? 'brickTwo' : 'brickSingle';
+    rates[key] = v;
+    saveRates(rates);
+    const stored = overlay.querySelector(`input.sq-rate[data-rate-key="${key}"]`);
+    if (stored) stored.value = v;
   });
 
-  // ── Supply method change → enable/disable material cost input ───────────────
-  supplySel?.addEventListener('change', () => {
-    const opt = supplySel.options[supplySel.selectedIndex];
-    const isClient = opt?.dataset?.supply === 'client';
-    if (matInp) {
-      matInp.disabled = isClient;
-      if (isClient) matInp.value = '';
-    }
-    if (matField) matField.style.opacity = isClient ? '0.5' : '1';
-  });
+  function calcBrick() {
+    const bricks = int(brickQty);
+    const rate   = num(brickRate, storey === 'double' ? rates.brickTwo : rates.brickSingle);
+    const blocks = int(blockQty);
+    const blockRate = rates.block;
 
-  // ── Contingency slider live label ───────────────────────────────────────────
-  contInp?.addEventListener('input', () => {
-    if (contPct) contPct.textContent = parseFloat(contInp.value).toFixed(contInp.value % 1 === 0 ? 0 : 1);
-  });
+    const brickAmt = bricks * rate;
+    const blockAmt = blocks * blockRate;
 
-  // ── Core calculation ────────────────────────────────────────────────────────
-  function calculate() {
-    const crewOpt   = crewSel.options[crewSel.selectedIndex];
-    const dayRate   = parseFloat(crewOpt?.dataset?.rate || 0);
-    const crewLabel = crewOpt?.value === 'full' ? 'Full crew' : 'Sub-crew';
+    const extras = {};
+    let extrasTotal = 0;
+    EXTRAS.forEach(ex => {
+      const qEl = extrasEl.querySelector(`input[data-qty="${ex.key}"]`);
+      const r   = rates[ex.key] || 0;
+      const q   = int(qEl);
+      const amt = q * r;
+      extras[ex.key] = { qty: q, rate: r, amount: amt };
+      extrasTotal += amt;
+    });
 
-    const bricks    = parseInt(bricksInp.value, 10) || 0;
-    const layRate   = parseInt(layInp.value, 10)    || 500;
-    const compMult  = parseFloat(compSel.value)     || 2.3;
-    const compLabel = compSel.options[compSel.selectedIndex].text.split(' — ')[0];
+    const sub   = brickAmt + blockAmt + extrasTotal;
+    const gst   = sub * 0.10;
+    const total = sub + gst;
 
-    const supplyOpt   = supplySel.options[supplySel.selectedIndex];
-    const supplyMult  = parseFloat(supplyOpt?.value || 1);
-    const supplyKind  = supplyOpt?.dataset?.supply || 'client';
-    const supplyLabel = supplyOpt?.text.split(' — ')[0];
-    const clientSupplies = supplyKind === 'client';
-
-    const matCost = clientSupplies ? 0 : (parseFloat(matInp.value) || 0);
-    const contPctVal = parseFloat(contInp.value) || 7.5;
-
-    if (bricks <= 0) {
-      resultsEl.innerHTML = '<p class="sq-warning">Enter a brick / block count to calculate.</p>';
-      pdfBtn.hidden = true;
-      return null;
-    }
-
-    // Days estimate (always round up — you don't part-day a crew)
-    const days = Math.max(1, Math.ceil(bricks / layRate));
-
-    // Labour
-    const baseLabourCost = days * dayRate;          // raw cost to you
-    let chargedLabour    = baseLabourCost * compMult;
-
-    // Floor rule: charged labour must never dip below cost
-    const belowFloor = chargedLabour < baseLabourCost;
-    if (belowFloor) chargedLabour = baseLabourCost;
-
-    // Materials
-    const markedUpMaterials = matCost * supplyMult;
-
-    // Subtotal → contingency → GST
-    const subtotalPreContingency = chargedLabour + markedUpMaterials;
-    const contingencyAmt = subtotalPreContingency * (contPctVal / 100);
-    const quoteExGst = subtotalPreContingency + contingencyAmt;
-    const gst        = quoteExGst * 0.10;
-    const totalIncGst = quoteExGst + gst;
-
-    // Your real cost + profit
-    const yourCost = baseLabourCost + matCost;
-    const profit   = quoteExGst - yourCost;
-    const marginPct = quoteExGst > 0 ? (profit / quoteExGst) * 100 : 0;
-
-    return {
-      crewLabel, dayRate, bricks, layRate, days,
-      compLabel, compMult,
-      supplyLabel, supplyMult, clientSupplies,
-      matCost, markedUpMaterials,
-      baseLabourCost, chargedLabour, belowFloor,
-      contPctVal, contingencyAmt,
-      subtotalPreContingency, quoteExGst, gst, totalIncGst,
-      yourCost, profit, marginPct,
-    };
+    return { storey, bricks, brickRate: rate, brickAmt, blocks, blockRate, blockAmt,
+             extras, extrasTotal, sub, gst, total };
   }
 
-  // ── Render results ──────────────────────────────────────────────────────────
-  function render(r) {
-    if (!r) return;
-    const profitColour = r.profit < 0 ? '#f87171' : '#4ade80';
+  function recalcBrick() {
+    const r = calcBrick();
+    // Per-row totals
+    EXTRAS.forEach(ex => {
+      const cell = extrasEl?.querySelector(`[data-total="${ex.key}"]`);
+      if (!cell) return;
+      const amt = r.extras[ex.key].amount;
+      cell.textContent = fmtRound(amt);
+      cell.classList.toggle('sq-extra-total--zero', amt === 0);
+    });
+    setText('sqBrickSub',   fmt(r.sub));
+    setText('sqBrickGst',   fmt(r.gst));
+    setText('sqBrickTotal', fmtRound(r.total));
+    recalcReality(r.sub);
+  }
 
-    const warningBlock = r.belowFloor
-      ? `<div class="sq-warning">⚠ Charged labour fell below your day-rate cost floor. The quote has been raised to the floor — do not quote any lower than this.</div>`
-      : '';
+  // ── Reality check ─────────────────────────────────────────────────────────
+  const rcDaysEl = document.getElementById('sqRcDays');
+  const rcOutEl  = document.getElementById('sqRcOut');
 
-    const matLine = r.clientSupplies
-      ? `<div class="sq-row"><span class="sq-row-lbl">Materials</span><span class="sq-row-val">Client supplies</span></div>`
-      : `<div class="sq-row"><span class="sq-row-lbl">Materials (×${r.supplyMult.toFixed(2)} markup)</span><span class="sq-row-val">${fmt(r.markedUpMaterials)}</span></div>`;
+  function recalcReality(quoteEx) {
+    if (!rcOutEl) return;
+    const days   = num(rcDaysEl);
+    const cost   = rates.crewCost;
+    const target = rates.profitTarget;
+    if (!days || days <= 0 || !quoteEx) {
+      rcOutEl.innerHTML = '<p class="calc-hint" style="padding:0.5rem 0;text-align:center">Enter days above to see whether this quote actually profits.</p>';
+      return;
+    }
+    const yourCost   = days * cost;
+    const profit     = quoteEx - yourCost;
+    const profitDay  = profit / days;
 
-    resultsEl.innerHTML = `
-      <div class="sq-row sq-row--days">
-        <span class="sq-row-lbl">Estimated days on site</span>
-        <span class="sq-row-val">${r.days} day${r.days === 1 ? '' : 's'}</span>
+    let cls, headline, body;
+    if (profit <= 0 || profitDay <= 0) {
+      cls = 'red';
+      headline = '⛔ WARNING — this quote does not cover your costs';
+      body = `You'll lose <strong>${fmtRound(Math.abs(profit))}</strong> on this job (about <strong>${fmtRound(Math.abs(profitDay))}/day in the red</strong>). Re-check your brick rate or your days estimate before sending.`;
+    } else if (profitDay < target) {
+      cls = 'amber';
+      headline = '⚠ Below your daily profit target';
+      body = `This job is about <strong>${days} day${days === 1 ? '' : 's'}</strong>. At ${fmtRound(cost)}/day it costs you <strong>${fmtRound(yourCost)}</strong>. Your quote of <strong>${fmtRound(quoteEx)}</strong> makes <strong>${fmtRound(profit)} profit</strong> — only <strong>${fmtRound(profitDay)}/day</strong>, below your ${fmtRound(target)}/day target. Consider pushing the price.`;
+    } else {
+      cls = 'green';
+      headline = '✓ Good quote — above your daily target';
+      body = `This job is about <strong>${days} day${days === 1 ? '' : 's'}</strong>. At ${fmtRound(cost)}/day it costs you <strong>${fmtRound(yourCost)}</strong>. Your quote of <strong>${fmtRound(quoteEx)}</strong> makes <strong>${fmtRound(profit)} profit</strong> — that's <strong>${fmtRound(profitDay)}/day</strong>, well above your ${fmtRound(target)}/day target.`;
+    }
+    rcOutEl.innerHTML = `
+      <div class="sq-rc-banner sq-rc-banner--${cls}">
+        <span class="sq-rc-banner-headline">${headline}</span>
+        ${body}
       </div>
-      <div class="sq-row sq-row--cost">
-        <span class="sq-row-lbl">Your cost (day rate × days + raw materials)</span>
-        <span class="sq-row-val">${fmt(r.yourCost)}</span>
-      </div>
-      <div class="sq-row">
-        <span class="sq-row-lbl">Charged labour (×${r.compMult.toFixed(1)} ${r.compLabel.toLowerCase()})</span>
-        <span class="sq-row-val">${fmt(r.chargedLabour)}</span>
-      </div>
-      ${matLine}
-      <div class="sq-row">
-        <span class="sq-row-lbl">Contingency (${r.contPctVal}%)</span>
-        <span class="sq-row-val">${fmt(r.contingencyAmt)}</span>
-      </div>
-
-      <div class="sq-headline">
-        <span class="sq-headline-lbl">Recommended quote (ex GST)</span>
-        <div class="sq-headline-val">${fmtRound(r.quoteExGst)}</div>
-      </div>
-
-      <div class="sq-row">
-        <span class="sq-row-lbl">GST (10%)</span>
-        <span class="sq-row-val">${fmt(r.gst)}</span>
-      </div>
-
-      <div class="sq-total-row">
-        <span class="sq-total-lbl">Total inc GST</span>
-        <span class="sq-total-val">${fmtRound(r.totalIncGst)}</span>
-      </div>
-
-      <div class="sq-profit-row">
-        <span class="sq-profit-lbl">Your profit on this job</span>
-        <span><span class="sq-profit-val" style="color:${profitColour}">${fmtRound(r.profit)}</span><span class="sq-profit-margin">${r.marginPct.toFixed(1)}% margin</span></span>
-      </div>
-
-      <div class="sq-summary">
-        This job should take about <strong>${r.days} day${r.days === 1 ? '' : 's'}</strong> and you should charge <strong>${fmtRound(r.quoteExGst)}</strong> ex GST (${fmtRound(r.totalIncGst)} inc GST) to make <strong>${fmtRound(r.profit)} profit</strong>.
-      </div>
-
-      ${warningBlock}
     `;
-
-    pdfBtn.hidden = false;
   }
 
-  // ── Run button ──────────────────────────────────────────────────────────────
-  runBtn?.addEventListener('click', () => {
-    lastResult = calculate();
-    if (lastResult) render(lastResult);
+  rcDaysEl?.addEventListener('input', () => recalcBrick());
+
+  // Hook all per-brick inputs (qty fields aren't .sq-rate so handle here)
+  [brickQty, brickRate, blockQty].forEach(el => el?.addEventListener('input', recalcBrick));
+  extrasEl?.addEventListener('input', recalcBrick);
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // METHOD 2 — HOURLY
+  // ═══════════════════════════════════════════════════════════════════════════
+  const hrTrades    = document.getElementById('sqHrTrades');
+  const hrTradeHrs  = document.getElementById('sqHrTradeHrs');
+  const hrLabs      = document.getElementById('sqHrLabs');
+  const hrLabHrs    = document.getElementById('sqHrLabHrs');
+
+  function calcHourly() {
+    const trades = int(hrTrades);
+    const tHrs   = num(hrTradeHrs);
+    const tRate  = rates.hourlyTrade;
+    const labs   = int(hrLabs);
+    const lHrs   = num(hrLabHrs);
+    const lRate  = rates.hourlyLab;
+
+    const tradeAmt = trades * tHrs * tRate;
+    const labAmt   = labs   * lHrs * lRate;
+    const sub      = tradeAmt + labAmt;
+    const gst      = sub * 0.10;
+    const total    = sub + gst;
+
+    return { trades, tradeHrs: tHrs, tradeRate: tRate, tradeAmt,
+             labs, labHrs: lHrs, labRate: lRate, labAmt,
+             sub, gst, total };
+  }
+  function recalcHourly() {
+    const r = calcHourly();
+    setText('sqHrTradeAmt', fmt(r.tradeAmt));
+    setText('sqHrLabAmt',   fmt(r.labAmt));
+    setText('sqHrSub',      fmt(r.sub));
+    setText('sqHrGst',      fmt(r.gst));
+    setText('sqHrTotal',    fmtRound(r.total));
+  }
+  [hrTrades, hrTradeHrs, hrLabs, hrLabHrs].forEach(el => el?.addEventListener('input', recalcHourly));
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // METHOD 3 — CREW COST + PROFIT
+  // ═══════════════════════════════════════════════════════════════════════════
+  const crDays   = document.getElementById('sqCrDays');
+  const crCost   = document.getElementById('sqCrCost');
+  const crProfit = document.getElementById('sqCrProfit');
+
+  function calcCrew() {
+    const days       = num(crDays);
+    // Read crew cost / profit live from the per-quote inputs (they share data-rate-key
+    // so storage stays in sync, but a user may bump these for split-crew days).
+    const costPerDay = num(crCost, rates.crewCost);
+    const profPerDay = num(crProfit, rates.profitTarget);
+    const cost   = days * costPerDay;
+    const profit = days * profPerDay;
+    const sub    = cost + profit;
+    const gst    = sub * 0.10;
+    const total  = sub + gst;
+    return { days, costPerDay, profPerDay, cost, profit, sub, gst, total };
+  }
+  function recalcCrew() {
+    const r = calcCrew();
+    setText('sqCrCostOut',   fmt(r.cost));
+    setText('sqCrProfitOut', fmt(r.profit));
+    setText('sqCrSub',       fmtRound(r.sub));
+    setText('sqCrGst',       fmt(r.gst));
+    setText('sqCrTotal',     fmtRound(r.total));
+    const sum = document.getElementById('sqCrSummary');
+    if (sum) {
+      if (!r.days || r.days <= 0) {
+        sum.textContent = 'Enter the number of days to see your quote.';
+      } else {
+        sum.innerHTML = `<strong>${r.days} day${r.days === 1 ? '' : 's'}.</strong> Costs you <strong>${fmtRound(r.cost)}</strong>. Quote <strong>${fmtRound(r.sub)}</strong> ex GST to make <strong>${fmtRound(r.profit)} profit</strong> (${fmtRound(r.profPerDay)}/day).`;
+      }
+    }
+  }
+  [crDays, crCost, crProfit].forEach(el => el?.addEventListener('input', recalcCrew));
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // RECALC EVERYTHING (e.g. on open, or after rate edit that affects many panes)
+  // ═══════════════════════════════════════════════════════════════════════════
+  function recalcAll() { recalcBrick(); recalcHourly(); recalcCrew(); }
+
+  // Also recalc whenever a rate is edited (rates affect every pane)
+  overlay.addEventListener('input', (e) => {
+    if (e.target?.classList?.contains('sq-rate')) {
+      // The mirror handler above will have already updated; trigger recalc.
+      recalcAll();
+    }
   });
 
-  // ── PDF handoff → open existing Quote Generator pre-filled ──────────────────
-  pdfBtn?.addEventListener('click', () => {
-    if (!lastResult) return;
-    const r = lastResult;
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PDF HANDOFF (each pane has its own button — pre-fills existing Quote Gen)
+  // ═══════════════════════════════════════════════════════════════════════════
+  overlay.querySelectorAll('button[data-pdf]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const method = btn.dataset.pdf;
+      let calc, special, quoteEx;
+      if (method === 'brick') {
+        calc = calcBrick();
+        quoteEx = calc.sub;
+        const lines = [
+          `Smart Quote — Per Brick + Extras`,
+          `${calc.bricks.toLocaleString()} bricks @ ${fmt(calc.brickRate)} (${calc.storey === 'double' ? 'two storey' : 'single storey'}) = ${fmtRound(calc.brickAmt)}`,
+        ];
+        if (calc.blocks > 0) lines.push(`${calc.blocks.toLocaleString()} blocks @ ${fmt(calc.blockRate)} = ${fmtRound(calc.blockAmt)}`);
+        EXTRAS.forEach(ex => {
+          const e = calc.extras[ex.key];
+          if (e.qty > 0) {
+            const plain = ex.label.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+            lines.push(`${plain}: ${e.qty} × ${fmt(e.rate)} = ${fmtRound(e.amount)}`);
+          }
+        });
+        special = lines.join('\n');
 
-    // Close this modal
+        // Reality check snapshot for the log
+        const days = num(rcDaysEl);
+        const rc = days > 0 ? {
+          days,
+          crewCost: rates.crewCost,
+          profitTarget: rates.profitTarget,
+          yourCost: days * rates.crewCost,
+          profit: quoteEx - (days * rates.crewCost),
+          profitPerDay: (quoteEx - (days * rates.crewCost)) / days,
+        } : null;
+        logQuote({ method: 'brick', inputs: calc, realityCheck: rc, quoteExGst: quoteEx });
+
+      } else if (method === 'hourly') {
+        calc = calcHourly();
+        quoteEx = calc.sub;
+        const lines = [`Smart Quote — Hourly`];
+        if (calc.trades > 0 && calc.tradeHrs > 0) {
+          lines.push(`${calc.trades} tradesmen × ${calc.tradeHrs}h × ${fmt(calc.tradeRate)}/h = ${fmtRound(calc.tradeAmt)}`);
+        }
+        if (calc.labs > 0 && calc.labHrs > 0) {
+          lines.push(`${calc.labs} labourers × ${calc.labHrs}h × ${fmt(calc.labRate)}/h = ${fmtRound(calc.labAmt)}`);
+        }
+        special = lines.join('\n');
+        logQuote({ method: 'hourly', inputs: calc, quoteExGst: quoteEx });
+
+      } else { // crew
+        calc = calcCrew();
+        quoteEx = calc.sub;
+        special = [
+          `Smart Quote — Crew Cost + Profit`,
+          `${calc.days} days × ${fmtRound(calc.costPerDay)}/day crew cost = ${fmtRound(calc.cost)}`,
+          `${calc.days} days × ${fmtRound(calc.profPerDay)}/day profit = ${fmtRound(calc.profit)}`,
+        ].join('\n');
+        logQuote({ method: 'crew', inputs: calc, quoteExGst: quoteEx });
+      }
+
+      if (!quoteEx || quoteEx <= 0) {
+        alert('Enter some numbers first — the quote is currently $0.');
+        return;
+      }
+      handoffToPdf(quoteEx, special);
+    });
+  });
+
+  function handoffToPdf(quoteEx, specialText) {
     closeModal();
-
-    // Open Quote Generator
     const qgOverlay = document.getElementById('quoteGenOverlay');
     const qgBtn     = document.getElementById('btnGenerateQuote');
     if (!qgOverlay) {
-      alert('Quote Generator not available — please load the dashboard fresh and try again.');
+      alert('Quote Generator not available — please refresh the page and try again.');
       return;
     }
-
-    // Reuse Quote Generator's open flow so its init runs (rate prefill etc.)
     if (qgBtn) qgBtn.click();
     else qgOverlay.classList.add('is-open');
 
-    // Pre-fill fields after open animation
+    // Pre-fill once the QG modal has animated in
     setTimeout(() => {
-      // Job type → Other so the rate becomes effectively a lump-sum per "unit"
       const jobType = document.getElementById('qg_jobtype');
       if (jobType) {
         jobType.value = 'Other';
         jobType.dispatchEvent(new Event('change'));
       }
-
-      // Switch to area mode and set area=1 so labour = 1 × rate = quoteExGst
       if (typeof window.qgSetDimMode === 'function') {
         try { window.qgSetDimMode('area'); } catch (_) {}
       }
       const areaInp = document.getElementById('qg_area');
       if (areaInp) areaInp.value = 1;
-
-      // Rate = full ex-GST quote price (smart quote has already baked in
-      // labour, materials, markup, and contingency)
       const rateInp = document.getElementById('qg_rate');
       if (rateInp) {
-        rateInp.value = Math.round(r.quoteExGst * 100) / 100;
+        rateInp.value = Math.round(quoteEx * 100) / 100;
         rateInp.dispatchEvent(new Event('input'));
       }
-
-      // Materials toggle OFF — they're already inside the lump sum
       const matToggle = document.getElementById('qg_materials');
       if (matToggle && matToggle.checked) {
         matToggle.checked = false;
         matToggle.dispatchEvent(new Event('change'));
       }
-
-      // GST toggle ON
       const gstToggle = document.getElementById('qg_gst');
       if (gstToggle && !gstToggle.checked) {
         gstToggle.checked = true;
         gstToggle.dispatchEvent(new Event('change'));
       }
-
-      // Drop the breakdown into Special Requirements so it appears on the quote
       const special = document.getElementById('qg_special');
-      if (special) {
-        const lines = [
-          `Smart Quote pricing breakdown (internal reference):`,
-          `• ${r.crewLabel} @ ${fmtRound(r.dayRate)}/day × ${r.days} day${r.days === 1 ? '' : 's'} = ${fmtRound(r.baseLabourCost)} crew cost`,
-          `• ${r.bricks.toLocaleString()} bricks @ ${r.layRate}/day lay rate`,
-          `• Complexity: ${r.compLabel} (×${r.compMult.toFixed(1)} labour multiplier)`,
-          r.clientSupplies
-            ? `• Client supplies materials`
-            : `• Materials: ${fmtRound(r.matCost)} raw × ${r.supplyMult.toFixed(2)} markup = ${fmtRound(r.markedUpMaterials)}`,
-          `• Contingency: ${r.contPctVal}% = ${fmtRound(r.contingencyAmt)}`,
-        ];
-        special.value = lines.join('\n');
-      }
+      if (special) special.value = specialText || '';
     }, 120);
-  });
+  }
 
-  // Initialise default helper text on first load
-  if (layHelp) layHelp.textContent = 'Full crew default: 2 brickies × 500/day = 1,000/day. Adjust for your crew speed.';
+  // ── Small helper ──────────────────────────────────────────────────────────
+  function setText(id, text) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+
+  // Initial hydrate & calc (so a closed modal still has correct stored values
+  // if any other code reads them later)
+  hydrateRates();
+  recalcAll();
 })();
