@@ -5898,3 +5898,217 @@ textarea.calc-input { resize: vertical; font-family: inherit; }
   margin: 1.5rem 0 0;
   line-height: 1.5;
 }
+
+/* ─── Smart Quote / Crew Cost Calculator ──────────────────────────────────── */
+.sq-tagline {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin: 0 0 1.25rem;
+  line-height: 1.5;
+}
+.sq-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.75rem;
+}
+@media (max-width: 700px) { .sq-grid { grid-template-columns: 1fr; gap: 1.25rem; } }
+
+.sq-col { min-width: 0; }
+
+.sq-hint-inline {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.sq-helper {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin: 0.4rem 0 0;
+  line-height: 1.4;
+}
+
+.sq-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  background: #2a2a2a;
+  border-radius: 3px;
+  outline: none;
+  margin-top: 0.5rem;
+}
+.sq-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px; height: 20px;
+  border-radius: 50%;
+  background: var(--gold);
+  cursor: pointer;
+  box-shadow: 0 0 0 4px rgba(201,168,76,0.15);
+  border: none;
+}
+.sq-range::-moz-range-thumb {
+  width: 20px; height: 20px;
+  border-radius: 50%;
+  background: var(--gold);
+  cursor: pointer;
+  border: none;
+  box-shadow: 0 0 0 4px rgba(201,168,76,0.15);
+}
+.sq-range-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 0.35rem;
+}
+
+.sq-results {
+  background: #101010;
+  border: 1px solid #2a2a2a;
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  min-height: 360px;
+}
+.sq-results .calc-hint {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  text-align: center;
+  padding: 4rem 0;
+  line-height: 1.5;
+}
+
+.sq-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid #1f1f1f;
+}
+.sq-row:last-child { border-bottom: none; }
+.sq-row-lbl {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+.sq-row-val {
+  font-size: 0.95rem;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sq-row--cost .sq-row-val { color: #999; }
+.sq-row--days .sq-row-val { color: var(--gold-light); font-weight: 700; }
+
+.sq-headline {
+  margin: 0.85rem 0 0.25rem;
+  padding: 1rem 0.9rem;
+  background: linear-gradient(135deg, rgba(201,168,76,0.10), rgba(201,168,76,0.02));
+  border: 1px solid rgba(201,168,76,0.25);
+  border-radius: 10px;
+  text-align: center;
+}
+.sq-headline-lbl {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  display: block;
+  margin-bottom: 0.35rem;
+}
+.sq-headline-val {
+  font-size: 1.9rem;
+  font-weight: 800;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.sq-headline-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 0.3rem;
+}
+
+.sq-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0.8rem 0;
+  padding: 0.75rem 0.9rem;
+  background: #0a0a0a;
+  border: 1px solid #2a2a2a;
+  border-radius: 8px;
+}
+.sq-total-row .sq-total-lbl {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.sq-total-row .sq-total-val {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-profit-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0.75rem 0.9rem;
+  background: rgba(34,197,94,0.08);
+  border: 1px solid rgba(34,197,94,0.25);
+  border-radius: 8px;
+  margin: 0.5rem 0 0.75rem;
+}
+.sq-profit-lbl {
+  font-size: 0.78rem;
+  color: #86efac;
+  font-weight: 600;
+}
+.sq-profit-val {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #4ade80;
+  font-variant-numeric: tabular-nums;
+}
+.sq-profit-margin {
+  font-size: 0.72rem;
+  color: #86efac;
+  margin-left: 0.5rem;
+  font-weight: 500;
+}
+
+.sq-summary {
+  font-size: 0.85rem;
+  color: var(--text-sub);
+  line-height: 1.6;
+  padding: 0.9rem;
+  background: rgba(255,255,255,0.02);
+  border-left: 3px solid var(--gold);
+  border-radius: 4px;
+  margin-top: 0.8rem;
+}
+.sq-summary strong { color: var(--gold-light); font-weight: 700; }
+
+.sq-warning {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  background: rgba(239,68,68,0.10);
+  border: 1px solid rgba(239,68,68,0.35);
+  border-radius: 8px;
+  color: #fca5a5;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.sq-pdf-btn {
+  margin-top: 1rem;
+  background: linear-gradient(135deg, var(--gold-dim), var(--gold));
+  color: #1a1400;
+  font-weight: 700;
+}

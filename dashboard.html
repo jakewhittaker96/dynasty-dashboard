@@ -140,6 +140,7 @@
         <span class="client-name-display" id="clientNameDisplay" hidden></span>
         <button class="btn-header-action" id="btnWeeklySummary" title="AI Weekly Summary">Summary</button>
         <button class="btn-header-action" id="btnCalculate" title="Materials Calculator">Calculate</button>
+        <button class="btn-header-action" id="btnSmartQuote" title="Smart Quote — crew cost &amp; pricing calculator">Smart Quote</button>
         <button class="btn-header-action" id="btnReadPlan" title="AI Plan Reader">Read Plan</button>
         <button class="btn-header-action btn-header-action--gold" id="btnGenerateQuote" title="AI Quote Generator">Quote</button>
         <button class="btn-settings" id="btnSettings" title="Settings">
@@ -859,6 +860,90 @@
     </div>
   </div>
 
+  <!-- ======================================================
+       SMART QUOTE / CREW COST CALCULATOR MODAL
+       ====================================================== -->
+  <div id="smartQuoteOverlay" class="ai-modal-overlay" role="dialog" aria-modal="true">
+    <div class="ai-modal ai-modal--wide">
+      <div class="ai-modal-header">
+        <span class="ai-modal-title">&#128176; Smart Quote — Crew Cost Calculator</span>
+        <button class="btn-modal-close" id="smartQuoteClose" aria-label="Close">&#10005;</button>
+      </div>
+      <div class="ai-modal-body">
+        <p class="sq-tagline">Real loaded crew costs in, recommended quote price out. Never underprice again.</p>
+
+        <div class="sq-grid">
+          <!-- ── INPUTS ────────────────────────────────── -->
+          <div class="sq-col">
+            <h3 class="calc-section-title">Job Inputs</h3>
+
+            <div class="calc-field">
+              <label class="calc-label">Crew Type</label>
+              <select id="sqCrew" class="calc-input">
+                <option value="full" data-rate="3600">Full crew &mdash; ~$3,600/day loaded cost</option>
+                <option value="sub" data-rate="1700">Sub-crew (2 trowels + 1 app) &mdash; ~$1,700/day</option>
+              </select>
+            </div>
+
+            <div class="calc-field">
+              <label class="calc-label">Brick / Block Count</label>
+              <input type="number" id="sqBricks" class="calc-input" min="0" step="50" placeholder="e.g. 5000" />
+            </div>
+
+            <div class="calc-field">
+              <label class="calc-label">Bricks Laid / Day <span class="sq-hint-inline">(default 500 per bricklayer)</span></label>
+              <input type="number" id="sqLayRate" class="calc-input" min="50" step="50" value="1000" />
+              <p class="sq-helper" id="sqLayRateHelper">Full crew default: 2 brickies &times; 500/day = 1,000/day. Adjust for your crew speed.</p>
+            </div>
+
+            <div class="calc-field">
+              <label class="calc-label">Complexity Tier</label>
+              <select id="sqComplexity" class="calc-input">
+                <option value="2.0">Easy wall &mdash; &times;2.0</option>
+                <option value="2.3" selected>Standard residential face &mdash; &times;2.3</option>
+                <option value="2.5">Premium / piers / fiddly &mdash; &times;2.5</option>
+                <option value="2.8">Overhand / awkward &mdash; &times;2.8</option>
+              </select>
+            </div>
+
+            <div class="calc-field">
+              <label class="calc-label">Supply Method</label>
+              <select id="sqSupply" class="calc-input">
+                <option value="1.00" data-supply="client">Client supplies materials &mdash; no markup</option>
+                <option value="1.35" data-supply="premium">We supply premium brick &mdash; &times;1.35</option>
+                <option value="1.22" data-supply="common">We supply common brick &mdash; &times;1.22</option>
+                <option value="1.30" data-supply="consumables">Consumables only &mdash; &times;1.30</option>
+              </select>
+            </div>
+
+            <div class="calc-field" id="sqMatField">
+              <label class="calc-label">Material Cost ($ &mdash; raw, ex GST)</label>
+              <input type="number" id="sqMatCost" class="calc-input" min="0" step="50" placeholder="0" disabled />
+              <p class="sq-helper">Only used if you&rsquo;re supplying materials.</p>
+            </div>
+
+            <div class="calc-field">
+              <label class="calc-label">Contingency: <span id="sqContPct">7.5</span>%</label>
+              <input type="range" id="sqContingency" class="sq-range" min="5" max="10" step="0.5" value="7.5" />
+              <div class="sq-range-labels"><span>5%</span><span>10%</span></div>
+            </div>
+
+            <button class="calc-run-btn" id="sqRunBtn">&#9654; Calculate Smart Quote</button>
+          </div>
+
+          <!-- ── RESULTS ───────────────────────────────── -->
+          <div class="sq-col">
+            <h3 class="calc-section-title">Results</h3>
+            <div id="sqResults" class="sq-results">
+              <p class="calc-hint">Fill in the inputs and tap Calculate to see your numbers.</p>
+            </div>
+            <button class="calc-run-btn sq-pdf-btn" id="sqPdfBtn" hidden>&#128196; Generate Quote PDF</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   </div><!-- /#dashboardRoot -->
 
   <!-- ======================================================
@@ -1225,6 +1310,7 @@
   <script src="safety.js"></script>
   <script src="schedule.js"></script>
   <script src="quotegen.js"></script>
+  <script src="smartquote.js"></script>
   <script src="clients.js"></script>
   <script src="xero.js"></script>
 </body>
