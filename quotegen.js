@@ -111,7 +111,11 @@ function calcQuote(fields) {
       subtotal, gstAmt, total, deposit,
       isBrickJob:    false,
       isLinealJob:   false,
-      _override:     { source: ov.source || 'smartquote', method: ov.method || null },
+      _override: {
+        source:        ov.source || 'smartquote',
+        method:        ov.method || null,
+        estimatedDays: ov.estimatedDays || null,
+      },
     };
   }
 
@@ -255,6 +259,15 @@ function buildQuoteContext(fields, calc) {
   // tighter, override-aware prompt so the scope description leans on the
   // user-entered breakdown (in qg_special) instead of the empty dimensions.
   if (calc._override) {
+    const days = calc._override.estimatedDays;
+    const durationBlock = (days && days > 0)
+      ? `
+ESTIMATED DURATION — USE THIS EXACT FIGURE in the LABOUR ESTIMATE section.
+Do NOT estimate independently from quantities or lay rates. The user has already
+worked out how long this job will take:
+  Approximately ${days} working day${days === 1 ? '' : 's'}.
+`
+      : '';
     return `
 QUOTE REQUEST — DYNASTY BRICKLAYING
 
@@ -265,7 +278,7 @@ Estimated Start: ${fields.startDate || 'TBC'}
 
 JOB DETAILS (use these for the SCOPE OF WORK section):
 ${fields.special || 'See specifications discussed with the client.'}
-
+${durationBlock}
 FIXED PRICING — DO NOT RECALCULATE. Use these exact figures in PRICE BREAKDOWN:
 Subtotal (ex GST): ${fmtCurrency(calc.subtotal)}
 ${fields.includeGST ? `GST (10%): ${fmtCurrency(calc.gstAmt)}` : 'GST: not included'}
@@ -364,7 +377,7 @@ MATERIALS:
 [List the specific materials and quantities]
 
 LABOUR ESTIMATE:
-[Estimate working days based on the quantities provided, assuming a standard crew]
+[If the request contains an ESTIMATED DURATION figure, state it exactly — "Approximately X working days" — do NOT recalculate from quantities or lay rates. Only if no duration is provided, estimate it yourself from the quantities, assuming a standard crew of around 500–600 bricks per day per bricklayer.]
 
 PRICE BREAKDOWN:
 [Table of all costs using the exact figures provided]

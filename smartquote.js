@@ -778,7 +778,7 @@
   overlay.querySelectorAll('button[data-pdf]').forEach(btn => {
     btn.addEventListener('click', () => {
       const method = btn.dataset.pdf;
-      let calc, specialLines, quoteEx;
+      let calc, specialLines, quoteEx, estimatedDays = null;
 
       if (method === 'brick') {
         calc = calcBrick();
@@ -798,6 +798,7 @@
         specialLines.push(...materialsLines('brick'));
 
         const days = num(rcDaysEl);
+        if (days > 0) estimatedDays = days;
         const rc = days > 0 ? {
           days,
           crewCost: rates.crewCost,
@@ -820,10 +821,12 @@
         }
         specialLines.push(...materialsLines('hourly'));
         logQuote({ method: 'hourly', inputs: calc, materials: snapshotMaterials('hourly'), quoteExGst: quoteEx });
+        // Hourly has no "days" field — leave null so AI estimates as before.
 
       } else { // crew
         calc = calcCrew();
         quoteEx = calc.sub;
+        if (calc.days > 0) estimatedDays = calc.days;
         specialLines = [
           `Smart Quote — Crew Cost + Profit`,
           `Team makeup (cost/day for this job: ${fmtRound(calc.costPerDay)}):`,
@@ -841,7 +844,7 @@
         alert('Enter some numbers first — the quote is currently $0.');
         return;
       }
-      handoffToPdf(quoteEx, specialLines.join('\n'), method);
+      handoffToPdf(quoteEx, specialLines.join('\n'), method, estimatedDays);
     });
   });
 
@@ -849,7 +852,7 @@
     return materials[method].map(m => ({ name: m.name, cost: m.cost, markup: m.markup, lineTotal: matLineTotal(m) }));
   }
 
-  function handoffToPdf(quoteEx, specialText, method) {
+  function handoffToPdf(quoteEx, specialText, method, estimatedDays) {
     closeModal();
     const qgOverlay = document.getElementById('quoteGenOverlay');
     if (!qgOverlay) {
@@ -898,10 +901,15 @@
       // and uses it verbatim, so the PDF total can never drift from what the
       // calculator showed — regardless of saved rates, dim-mode quirks, or
       // form state that might otherwise sneak into the recompute.
+      //
+      // estimatedDays (when set) forces the AI to use the user's own duration
+      // in the LABOUR ESTIMATE section, instead of inventing one from brick
+      // count and lay rate.
       window.__smartQuoteOverride = {
-        subtotal: Math.round(quoteEx * 100) / 100,
-        method:   method || null,
-        source:   'smartquote',
+        subtotal:      Math.round(quoteEx * 100) / 100,
+        method:        method || null,
+        source:        'smartquote',
+        estimatedDays: estimatedDays > 0 ? estimatedDays : null,
       };
     }, 120);
   }
