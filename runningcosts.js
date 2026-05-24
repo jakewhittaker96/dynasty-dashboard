@@ -142,10 +142,11 @@
   // ── Public API (consumed by app.js + smartquote.js) ───────────────────────
   window.RunningCosts = {
     render() { state = load(); mountView(); refreshAll(); },
-    // Smart Quote calls this. Returns null when not set up so SQ keeps its
-    // own defaults; returns derived numbers once the user has edited anything.
+    // Always returns computed values (from saved data if present, else from
+    // the placeholder defaults). Smart Quote always uses these for accurate
+    // numbers; it uses isSetUp() separately to decide whether to show the
+    // "set this up properly" prompt.
     getDerived() {
-      if (!isSavedSetup()) return null;
       state = load();
       const c = compute();
       if (!c.costPerDay || c.costPerDay <= 0) return null;
@@ -153,8 +154,12 @@
         costPerDay:         c.costPerDay,
         targetProfitPerDay: c.targetProfitPerDay,
         marginTargetPct:    state.marginTargetPct,
+        targetPerDay:       c.targetPerDay,
       };
     },
+    // True once the user has saved at least one edit. Defaults still compute
+    // before then, but the user hasn't yet committed to them as their own.
+    isSetUp() { return isSavedSetup(); },
   };
 
   // ─────────────────────────────────────────────────────────────────────────

@@ -966,6 +966,7 @@
           <div class="sq-reality">
             <h3 class="calc-section-title sq-reality-title">&#9888;&#65039; Profit Reality Check</h3>
             <p class="sq-helper" style="margin:0 0 0.75rem">Does this per-brick quote actually profit, given how long the job really takes?</p>
+            <div id="sqBrickRcCard" class="sq-rc-card sq-rc-card--inline"></div>
             <div class="sq-row-3">
               <div class="calc-field">
                 <label class="calc-label">Days job will really take</label>
@@ -1069,18 +1070,8 @@
              ══════════════════════════════════════════════════════════════ -->
         <section class="sq-pane" data-pane="crew">
 
-          <!-- ── My Team builder (persistent) ──────────────────────────── -->
-          <div class="sq-team">
-            <div class="sq-team-head">
-              <h3 class="calc-section-title" style="margin:0">My Team <span class="sq-hint-inline">(saved &mdash; edit to match your real crew)</span></h3>
-              <button type="button" class="sq-add-btn" id="sqAddPerson">+ Add person</button>
-            </div>
-            <div class="sq-team-rows" id="sqTeamRows"></div>
-            <div class="sq-team-summary">
-              <span class="sq-row-lbl">Crew cost / day for this job</span>
-              <span class="sq-row-val" id="sqTeamCostPerDay">$0.00</span>
-            </div>
-          </div>
+          <!-- ── Running Costs banner (populated live by smartquote.js) ── -->
+          <div id="sqCrewRcCard" class="sq-rc-card"></div>
 
           <div class="sq-row-2" style="margin-top:1rem">
             <div class="calc-field">
@@ -1088,10 +1079,32 @@
               <input type="number" id="sqCrDays" class="calc-input" min="0" step="0.5" placeholder="e.g. 5" />
             </div>
             <div class="calc-field">
-              <label class="calc-label">Profit target / day</label>
+              <label class="calc-label">Profit target / day <span class="sq-hint-inline" id="sqCrProfitHint"></span></label>
               <input type="number" id="sqCrProfit" class="calc-input sq-rate" data-rate-key="profitTarget" min="0" step="50" />
             </div>
           </div>
+
+          <!-- ── Optional split-crew override (collapsed by default) ──── -->
+          <details class="sq-split-details">
+            <summary>Adjust for a split-crew day <span class="sq-hint-inline">(optional)</span></summary>
+            <div class="sq-split-body">
+              <p class="sq-helper" style="margin:0.5rem 0 0.85rem">
+                Only use this if today&rsquo;s job runs with a part-crew that&rsquo;s different from your usual setup.
+                Set quantities below and the quote will use this sum instead of your Running Costs cost/day for this job.
+              </p>
+              <div class="sq-team">
+                <div class="sq-team-head">
+                  <h3 class="calc-section-title" style="margin:0">My Team <span class="sq-hint-inline">(saved between quotes)</span></h3>
+                  <button type="button" class="sq-add-btn" id="sqAddPerson">+ Add person</button>
+                </div>
+                <div class="sq-team-rows" id="sqTeamRows"></div>
+                <div class="sq-team-summary">
+                  <span class="sq-row-lbl">Split-crew cost / day</span>
+                  <span class="sq-row-val" id="sqTeamCostPerDay">$0.00</span>
+                </div>
+              </div>
+            </div>
+          </details>
 
           <!-- Materials You're Supplying -->
           <div class="sq-materials">
@@ -1108,11 +1121,11 @@
 
           <div class="sq-footer">
             <div class="sq-row sq-row--cost">
-              <span class="sq-row-lbl">Your cost (days &times; crew/day)</span>
+              <span class="sq-row-lbl" id="sqCrCostLbl">Your cost (days &times; cost/day)</span>
               <span class="sq-row-val" id="sqCrCostOut">$0.00</span>
             </div>
             <div class="sq-row" style="color:#4ade80">
-              <span class="sq-row-lbl">Your profit (days &times; profit/day)</span>
+              <span class="sq-row-lbl">Your profit (days &times; profit/day) <span class="sq-cr-margin" id="sqCrMarginPct"></span></span>
               <span class="sq-row-val" id="sqCrProfitOut" style="color:#4ade80">$0.00</span>
             </div>
             <div class="sq-headline">
@@ -1127,7 +1140,7 @@
               <span class="sq-total-lbl">TOTAL inc GST</span>
               <span class="sq-total-val" id="sqCrTotal">$0.00</span>
             </div>
-            <div class="sq-summary" id="sqCrSummary">Build your crew and enter the number of days to see your quote.</div>
+            <div class="sq-summary" id="sqCrSummary">Enter the number of days to see your quote.</div>
           </div>
 
           <button class="calc-run-btn sq-pdf-btn" data-pdf="crew">&#128196; Save &amp; Generate Quote PDF</button>

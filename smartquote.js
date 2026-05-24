@@ -67,7 +67,10 @@
     { name: 'Labourer',   cost: 250 },
   ];
   // Default on-site quantities for the first three team rows (positional).
-  const DEFAULT_QTYS = [2, 1, 0];
+  // Split-crew quantities default to 0 across the board — the M3 quote uses
+  // Running Costs cost/day unless the user opens the optional split-crew
+  // section and sets one or more qtys.
+  const DEFAULT_QTYS = [0, 0, 0];
 
   // ── Persistence helpers ───────────────────────────────────────────────────
   function loadRates() {
@@ -197,26 +200,51 @@
   tabs.forEach(b => b.addEventListener('click', () => setMethod(b.dataset.method)));
 
   // ── Override Reality-Check defaults from Running Costs (if set up) ────────
-  // When the user has filled in Running Costs, that becomes the single source
-  // of truth for "what does my business actually cost per day" — Smart Quote's
-  // reality check should reflect it instead of the generic $3,500/$1,000.
-  // Per-quote edits in the modal still work; they just reset to the Running
-  // Costs values on the next open.
-  function applyRunningCostsDefaults() {
-    if (!window.RunningCosts || typeof window.RunningCosts.getDerived !== 'function') return;
+  // ── Running Costs live context ────────────────────────────────────────────
+  // Populated by readRunningCosts() on every modal open + before each crew
+  // recalc, so quotes always reflect the latest Running Costs numbers.
+  let runningCostsCtx = null;
+
+  function readRunningCosts() {
+    if (!window.RunningCosts || typeof window.RunningCosts.getDerived !== 'function') {
+      runningCostsCtx = null;
+      return;
+    }
     const d = window.RunningCosts.getDerived();
-    if (!d || !d.costPerDay || d.costPerDay <= 0) return;
-    rates.crewCost     = Math.round(d.costPerDay);
-    rates.profitTarget = Math.round(d.targetProfitPerDay);
+    if (!d || !d.costPerDay || d.costPerDay <= 0) {
+      runningCostsCtx = null;
+      return;
+    }
+    const isSetUp = typeof window.RunningCosts.isSetUp === 'function'
+      ? window.RunningCosts.isSetUp()
+      : true;
+    runningCostsCtx = {
+      costPerDay:         d.costPerDay,
+      targetProfitPerDay: d.targetProfitPerDay,
+      marginTargetPct:    +d.marginTargetPct || 30,
+      targetPerDay:       d.targetPerDay,
+      isSetUp,
+    };
+  }
+
+  function applyRunningCostsDefaults() {
+    readRunningCosts();
+    if (!runningCostsCtx) return;
+    // Override the persisted SmartQuote rates with the live Running Costs
+    // figures — but only the two that should track them. User can still edit
+    // them per-quote; on next open they reset to Running Costs.
+    rates.crewCost     = Math.round(runningCostsCtx.costPerDay);
+    rates.profitTarget = Math.round(runningCostsCtx.targetProfitPerDay);
   }
 
   // ── Open / close ──────────────────────────────────────────────────────────
   function openModal() {
     rates = loadRates();
-    applyRunningCostsDefaults();   // Running Costs wins if set up
+    applyRunningCostsDefaults();   // Running Costs wins
     lastMarkup = loadDefaultMarkup();
     hydrateRates();
     renderTeam();
+    renderRcCards();
     recalcAll();
     overlay.classList.add('is-open');
     setTimeout(() => document.getElementById('sqBrickQty')?.focus(), 80);
@@ -225,6 +253,66 @@
   openBtn.addEventListener('click', openModal);
   closeBtn?.addEventListener('click', closeModal);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+
+  // ── Render the Running Costs banner cards on both panes ───────────────────
+  function renderRcCards() {
+    const crewCard  = document.getElementById('sqCrewRcCard');
+    const brickCard = document.getElementById('sqBrickRcCard');
+    if (!runningCostsCtx) {
+      const fallback = `<div class="sq-rc-prompt">
+        <strong>Set up your Running Costs for your real numbers.</strong>
+        Right now Smart Quote can&rsquo;t reach your real cost-per-day, so it&rsquo;s using fallback defaults you can edit below.
+        <button type="button" class="sq-rc-prompt-btn" data-go-rc>Go to Running Costs &rarr;</button>
+      </div>`;
+      if (crewCard)  crewCard.innerHTML  = fallback;
+      if (brickCard) brickCard.innerHTML = '';   // less noise on the per-brick pane
+      return;
+    }
+    const c = runningCostsCtx;
+    if (!c.isSetUp) {
+      // Defaults compute but user hasn't committed — prompt them to make it real.
+      const promptHtml = `<div class="sq-rc-prompt">
+        <strong>Set up your Running Costs for your real numbers.</strong>
+        These figures come from placeholder defaults &mdash; tap below to make them yours.
+        <div class="sq-rc-prompt-stats">
+          <span>Cost / day: <strong>${fmtRound(c.costPerDay)}</strong></span>
+          <span>${Math.round(c.marginTargetPct)}% margin target: <strong>${fmtRound(c.targetPerDay)}/day</strong></span>
+        </div>
+        <button type="button" class="sq-rc-prompt-btn" data-go-rc>Go to Running Costs &rarr;</button>
+      </div>`;
+      if (crewCard)  crewCard.innerHTML  = promptHtml;
+      if (brickCard) brickCard.innerHTML = promptHtml;
+      return;
+    }
+    // Set up — show the real numbers nicely
+    const realHtml = `<div class="sq-rc-real">
+      <div class="sq-rc-real-main">
+        <span class="sq-rc-real-lbl">Your real cost per day <span class="sq-hint-inline">(from Running Costs)</span></span>
+        <span class="sq-rc-real-val">${fmtRound(c.costPerDay)}</span>
+      </div>
+      <div class="sq-rc-real-target">
+        Target ${Math.round(c.marginTargetPct)}% margin &rarr; charge <strong>${fmtRound(c.targetPerDay)}/day</strong>
+        (profit ${fmtRound(c.targetProfitPerDay)}/day)
+      </div>
+      <button type="button" class="sq-rc-edit-btn" data-go-rc>Update in Running Costs &rarr;</button>
+    </div>`;
+    if (crewCard) crewCard.innerHTML = realHtml;
+    // For the per-brick reality check we just confirm the source — tighter.
+    if (brickCard) brickCard.innerHTML = `<div class="sq-rc-mini">
+      Using your real cost: <strong>${fmtRound(c.costPerDay)}/day</strong> &middot;
+      ${Math.round(c.marginTargetPct)}% margin target &middot;
+      <button type="button" class="sq-rc-mini-btn" data-go-rc>edit &rarr;</button>
+    </div>`;
+  }
+
+  // "Go to Running Costs" — closes the modal and switches the top-nav tab.
+  overlay.addEventListener('click', (e) => {
+    const goBtn = e.target.closest?.('[data-go-rc]');
+    if (!goBtn) return;
+    closeModal();
+    const rcTab = document.querySelector('.tab[data-site="__running__"]');
+    if (rcTab) rcTab.click();
+  });
 
   // ═══════════════════════════════════════════════════════════════════════════
   // MATERIALS (shared across all 3 methods)
@@ -487,30 +575,37 @@
 
   function recalcReality(quoteEx) {
     if (!rcOutEl) return;
-    const days   = num(rcDaysEl);
-    const cost   = rates.crewCost;
-    const target = rates.profitTarget;
+    // Always re-read Running Costs so the traffic light reflects fresh numbers.
+    readRunningCosts();
+    renderRcCards();
+    const days        = num(rcDaysEl);
+    const cost        = rates.crewCost;
+    const targetMargin = runningCostsCtx ? runningCostsCtx.marginTargetPct : 30;
+
     if (!days || days <= 0 || !quoteEx) {
       rcOutEl.innerHTML = '<p class="calc-hint" style="padding:0.5rem 0;text-align:center">Enter days above to see whether this quote actually profits.</p>';
       return;
     }
-    const yourCost   = days * cost;
-    const profit     = quoteEx - yourCost;
-    const profitDay  = profit / days;
+    const yourCost  = days * cost;
+    const profit    = quoteEx - yourCost;
+    const marginPct = quoteEx > 0 ? (profit / quoteEx) * 100 : 0;
+    const profitDay = profit / days;
+    // Price you'd need to charge to hit the margin target
+    const targetPrice = cost > 0 && targetMargin < 100 ? yourCost / (1 - targetMargin / 100) : 0;
 
     let cls, headline, body;
-    if (profit <= 0 || profitDay <= 0) {
+    if (profit <= 0) {
       cls = 'red';
       headline = '⛔ WARNING — this quote does not cover your costs';
-      body = `You'll lose <strong>${fmtRound(Math.abs(profit))}</strong> on this job (about <strong>${fmtRound(Math.abs(profitDay))}/day in the red</strong>). Re-check your brick rate or your days estimate before sending.`;
-    } else if (profitDay < target) {
+      body = `You&rsquo;ll lose <strong>${fmtRound(Math.abs(profit))}</strong> on this job (about <strong>${fmtRound(Math.abs(profitDay))}/day in the red</strong>). Your real cost is <strong>${fmtRound(cost)}/day</strong>. Re-check your brick rate or your days estimate &mdash; you&rsquo;d need to charge at least <strong>${fmtRound(yourCost)}</strong> to break even (<strong>${fmtRound(targetPrice)}</strong> to hit ${Math.round(targetMargin)}% margin).`;
+    } else if (marginPct < targetMargin) {
       cls = 'amber';
-      headline = '⚠ Below your daily profit target';
-      body = `This job is about <strong>${days} day${days === 1 ? '' : 's'}</strong>. At ${fmtRound(cost)}/day it costs you <strong>${fmtRound(yourCost)}</strong>. Your quote of <strong>${fmtRound(quoteEx)}</strong> makes <strong>${fmtRound(profit)} profit</strong> — only <strong>${fmtRound(profitDay)}/day</strong>, below your ${fmtRound(target)}/day target. Consider pushing the price.`;
+      headline = `⚠ ${marginPct.toFixed(0)}% margin &mdash; under your ${Math.round(targetMargin)}% target`;
+      body = `This job is about <strong>${days} day${days === 1 ? '' : 's'}</strong>. At <strong>${fmtRound(cost)}/day</strong> it costs you <strong>${fmtRound(yourCost)}</strong>. Your quote of <strong>${fmtRound(quoteEx)}</strong> makes <strong>${fmtRound(profit)} profit</strong> &mdash; only a <strong>${marginPct.toFixed(0)}% margin</strong> (${fmtRound(profitDay)}/day). Push the price to <strong>${fmtRound(targetPrice)}</strong> to hit your ${Math.round(targetMargin)}% target.`;
     } else {
       cls = 'green';
-      headline = '✓ Good quote — above your daily target';
-      body = `This job is about <strong>${days} day${days === 1 ? '' : 's'}</strong>. At ${fmtRound(cost)}/day it costs you <strong>${fmtRound(yourCost)}</strong>. Your quote of <strong>${fmtRound(quoteEx)}</strong> makes <strong>${fmtRound(profit)} profit</strong> — that's <strong>${fmtRound(profitDay)}/day</strong>, well above your ${fmtRound(target)}/day target.`;
+      headline = `✓ ${marginPct.toFixed(0)}% margin &mdash; hits your ${Math.round(targetMargin)}% target`;
+      body = `This job is about <strong>${days} day${days === 1 ? '' : 's'}</strong>. At <strong>${fmtRound(cost)}/day</strong> it costs you <strong>${fmtRound(yourCost)}</strong>. Your quote of <strong>${fmtRound(quoteEx)}</strong> makes <strong>${fmtRound(profit)} profit</strong> &mdash; a <strong>${marginPct.toFixed(0)}% margin</strong> (${fmtRound(profitDay)}/day), on or above your ${Math.round(targetMargin)}% target.`;
     }
     rcOutEl.innerHTML = `
       <div class="sq-rc-banner sq-rc-banner--${cls}">
@@ -572,36 +667,77 @@
   const crProfit = document.getElementById('sqCrProfit');
 
   function calcCrew() {
-    const days       = num(crDays);
-    const costPerDay = teamCostPerDay();
-    const profPerDay = num(crProfit, rates.profitTarget);
-    const cost   = days * costPerDay;
-    const profit = days * profPerDay;
-    const labourSub = cost + profit;
-    const matSub    = sumMaterials('crew');
-    const sub    = labourSub + matSub;
-    const gst    = sub * 0.10;
-    const total  = sub + gst;
-    return { days, costPerDay, profPerDay, cost, profit, labourSub, matSub, sub, gst, total,
+    // Always re-read Running Costs so quotes reflect any updates made between opens.
+    readRunningCosts();
+    const days        = num(crDays);
+    const splitSum    = teamCostPerDay();           // 0 unless user opened the split-crew section and added qtys
+    const usingSplit  = splitSum > 0;
+    const rcCost      = runningCostsCtx ? runningCostsCtx.costPerDay : null;
+    // Real cost/day from Running Costs is the default; split-crew overrides
+    // only when the user has actually set a quantity > 0.
+    const costPerDay  = usingSplit ? splitSum : (rcCost != null ? rcCost : (rates.crewCost || 3500));
+    const profPerDay  = num(crProfit, rates.profitTarget);
+    const cost        = days * costPerDay;
+    const profit      = days * profPerDay;
+    const labourSub   = cost + profit;
+    const matSub      = sumMaterials('crew');
+    const sub         = labourSub + matSub;
+    const gst         = sub * 0.10;
+    const total       = sub + gst;
+    // Margin on labour (materials pass through at their own markup).
+    const labourMarginPct = labourSub > 0 ? (profit / labourSub) * 100 : 0;
+    return { days, costPerDay, profPerDay, usingSplit, splitSum,
+             cost, profit, labourSub, matSub, sub, gst, total, labourMarginPct,
+             rcCostPerDay: rcCost,
              teamSnapshot: team.map(m => ({ id: m.id, name: m.name, cost: m.cost, qty: teamQtys[m.id] || 0 })) };
   }
   function recalcCrew() {
     const r = calcCrew();
     refreshMaterialsFoot('crew');
+    renderRcCards();   // banner reflects latest Running Costs
+
     setText('sqCrCostOut',   fmt(r.cost));
     setText('sqCrProfitOut', fmt(r.profit));
     setText('sqCrSub',       fmtRound(r.sub));
     setText('sqCrGst',       fmt(r.gst));
     setText('sqCrTotal',     fmtRound(r.total));
+
+    // Margin pill alongside profit
+    const marginEl = document.getElementById('sqCrMarginPct');
+    if (marginEl) {
+      if (r.labourSub > 0) {
+        marginEl.textContent = `(${r.labourMarginPct.toFixed(0)}% margin)`;
+      } else {
+        marginEl.textContent = '';
+      }
+    }
+
+    // Cost label: clarify which cost/day is in play
+    const costLbl = document.getElementById('sqCrCostLbl');
+    if (costLbl) {
+      costLbl.innerHTML = r.usingSplit
+        ? `Your cost (days &times; split-crew <strong>${fmtRound(r.costPerDay)}/day</strong>)`
+        : `Your cost (days &times; real <strong>${fmtRound(r.costPerDay)}/day</strong>)`;
+    }
+
+    // Profit-target hint: show what hits the RC margin target
+    const profHint = document.getElementById('sqCrProfitHint');
+    if (profHint && runningCostsCtx) {
+      profHint.textContent = `(${Math.round(runningCostsCtx.marginTargetPct)}% margin = ${fmtRound(runningCostsCtx.targetProfitPerDay)}/day)`;
+    } else if (profHint) {
+      profHint.textContent = '';
+    }
+
     const sum = document.getElementById('sqCrSummary');
     if (sum) {
       if (!r.days || r.days <= 0) {
-        sum.textContent = 'Build your crew and enter the number of days to see your quote.';
+        sum.textContent = 'Enter the number of days to see your quote.';
       } else if (r.costPerDay <= 0) {
-        sum.textContent = 'Add at least one team member with a quantity to calculate your crew cost.';
+        sum.textContent = 'Set up Running Costs (or add team quantities) to compute your cost per day.';
       } else {
-        const matNote = r.matSub > 0 ? ` + <strong>${fmtRound(r.matSub)}</strong> materials` : '';
-        sum.innerHTML = `<strong>${r.days} day${r.days === 1 ? '' : 's'}.</strong> Crew costs you <strong>${fmtRound(r.cost)}</strong> (${fmtRound(r.costPerDay)}/day)${matNote}. Quote <strong>${fmtRound(r.sub)}</strong> ex GST to make <strong>${fmtRound(r.profit)} profit</strong> (${fmtRound(r.profPerDay)}/day).`;
+        const matNote   = r.matSub > 0 ? ` + <strong>${fmtRound(r.matSub)}</strong> materials` : '';
+        const splitNote = r.usingSplit ? ' <em>(split-crew override)</em>' : '';
+        sum.innerHTML = `<strong>${r.days} day${r.days === 1 ? '' : 's'}.</strong> Crew costs you <strong>${fmtRound(r.cost)}</strong> (${fmtRound(r.costPerDay)}/day${splitNote})${matNote}. Quote <strong>${fmtRound(r.sub)}</strong> ex GST to make <strong>${fmtRound(r.profit)} profit</strong> &mdash; a <strong>${r.labourMarginPct.toFixed(0)}% margin</strong>.`;
       }
     }
   }
