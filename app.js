@@ -227,7 +227,7 @@ let chartProgress     = null;
 let chartCrew         = null;
 let chartWeeklyTrend  = null;
 let currentBySite = null; // Map<siteName, rows[]>
-let activeTab     = '__all__';
+let activeTab     = '__money__';
 let jobsLoaded       = false;
 let activeJobsData   = [];        // active jobs, sorted — source of truth for filtering
 let jobsStatusFilter = '__all__'; // current status pill selection
@@ -307,6 +307,7 @@ const dom = {
   lastUpdated:     $('lastUpdated'),
   tabBar:          $('tabBar'),
   // Views
+  viewMoney:       $('viewMoney'),
   viewAll:         $('viewAll'),
   viewSite:        $('viewSite'),
   viewJobs:        $('viewJobs'),
@@ -610,6 +611,9 @@ function buildTabs(bySite) {
 
   const builder = isBuilder();
 
+  if (!portal && !builder) {
+    makeTab('__money__', 'Money', null);
+  }
   makeTab('__all__', 'All Jobs', null);
   if (!portal && !builder) {
     makeTab('__jobs__',     'Jobs',     null);
@@ -675,6 +679,7 @@ function switchTab(siteKey) {
   });
 
   const showOnly = id => {
+    if (dom.viewMoney)     dom.viewMoney.hidden     = id !== 'money';
     dom.viewAll.hidden      = id !== 'all';
     dom.viewSite.hidden     = id !== 'site';
     dom.viewJobs.hidden     = id !== 'jobs';
@@ -686,7 +691,10 @@ function switchTab(siteKey) {
     if (dom.viewSchedule)  dom.viewSchedule.hidden  = id !== 'schedule';
   };
 
-  if (siteKey === '__all__') {
+  if (siteKey === '__money__') {
+    showOnly('money');
+    if (window.Money) window.Money.render();
+  } else if (siteKey === '__all__') {
     showOnly('all');
     renderAllJobs(currentBySite);
   } else if (siteKey === '__jobs__') {
@@ -2015,7 +2023,7 @@ async function loadSheet() {
   buildTabs(currentBySite);
 
   // If the previously active site tab no longer exists, fall back to All Jobs
-  const sm8Tabs = new Set(['__jobs__', '__pipeline__', '__finance__', '__risk__', '__subbies__', '__safety__']);
+  const sm8Tabs = new Set(['__money__', '__jobs__', '__pipeline__', '__finance__', '__risk__', '__subbies__', '__safety__', '__schedule__']);
   if (activeTab !== '__all__' && !sm8Tabs.has(activeTab) && !currentBySite.has(activeTab)) {
     activeTab = '__all__';
   }
