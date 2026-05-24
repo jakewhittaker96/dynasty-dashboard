@@ -140,9 +140,8 @@
         <span class="client-name-display" id="clientNameDisplay" hidden></span>
         <button class="btn-header-action" id="btnWeeklySummary" title="AI Weekly Summary">Summary</button>
         <button class="btn-header-action" id="btnCalculate" title="Materials Calculator">Calculate</button>
-        <button class="btn-header-action" id="btnSmartQuote" title="Smart Quote — crew cost &amp; pricing calculator">Smart Quote</button>
         <button class="btn-header-action" id="btnReadPlan" title="AI Plan Reader">Read Plan</button>
-        <button class="btn-header-action btn-header-action--gold" id="btnGenerateQuote" title="AI Quote Generator">Quote</button>
+        <button class="btn-header-action btn-header-action--gold" id="btnGenerateQuote" title="Price the job, then generate the branded PDF">Quote</button>
         <button class="btn-settings" id="btnSettings" title="Settings">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
@@ -867,11 +866,11 @@
   <div id="smartQuoteOverlay" class="ai-modal-overlay" role="dialog" aria-modal="true">
     <div class="ai-modal ai-modal--wide">
       <div class="ai-modal-header">
-        <span class="ai-modal-title">&#128176; Smart Quote — Pricing Calculator</span>
+        <span class="ai-modal-title">&#128176; Quote &mdash; Step 1: Price the Job</span>
         <button class="btn-modal-close" id="smartQuoteClose" aria-label="Close">&#10005;</button>
       </div>
       <div class="ai-modal-body">
-        <p class="sq-tagline">Three ways to price a job. Pick whichever feels right — every rate below is editable and remembered for next time.</p>
+        <p class="sq-tagline">Work out the price here, then tap <strong>Save &amp; Generate PDF</strong> at the bottom to make the branded quote document. Three pricing methods &mdash; pick whichever fits the job.</p>
 
         <!-- ── METHOD TABS ─────────────────────────────────────────────── -->
         <div class="sq-tabs" role="tablist" aria-label="Quote method">
@@ -986,7 +985,7 @@
             </div>
           </div>
 
-          <button class="calc-run-btn sq-pdf-btn" data-pdf="brick">&#128196; Save &amp; Generate Quote PDF</button>
+          <button class="calc-run-btn sq-pdf-btn" data-pdf="brick">&#128196; Step 2: Save &amp; Generate PDF &rarr;</button>
         </section>
 
         <!-- ══════════════════════════════════════════════════════════════
@@ -1062,7 +1061,7 @@
             </div>
           </div>
 
-          <button class="calc-run-btn sq-pdf-btn" data-pdf="hourly">&#128196; Save &amp; Generate Quote PDF</button>
+          <button class="calc-run-btn sq-pdf-btn" data-pdf="hourly">&#128196; Step 2: Save &amp; Generate PDF &rarr;</button>
         </section>
 
         <!-- ══════════════════════════════════════════════════════════════
@@ -1143,7 +1142,7 @@
             <div class="sq-summary" id="sqCrSummary">Enter the number of days to see your quote.</div>
           </div>
 
-          <button class="calc-run-btn sq-pdf-btn" data-pdf="crew">&#128196; Save &amp; Generate Quote PDF</button>
+          <button class="calc-run-btn sq-pdf-btn" data-pdf="crew">&#128196; Step 2: Save &amp; Generate PDF &rarr;</button>
         </section>
 
       </div>

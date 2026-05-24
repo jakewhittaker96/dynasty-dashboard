@@ -332,7 +332,8 @@
           </div>
 
           <div class="rc-hero-line">
-            That&rsquo;s <strong id="rcHeroHour">$0</strong> an hour just to break even
+            That&rsquo;s <strong id="rcHeroHour">$0</strong> an hour for your <strong>whole operation</strong> just to break even
+            &mdash; all crew + overheads combined, not per bricklayer
             (based on a <input type="number" class="rc-input rc-input-inline" id="rcHours" min="1" max="24" step="0.5" />-hour day).
           </div>
 

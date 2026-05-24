@@ -728,7 +728,10 @@ function initMyRates() {
 // ── Main init ─────────────────────────────────────────────────────────────────
 (function initQuoteGenerator() {
   const overlay  = document.getElementById('quoteGenOverlay');
-  const openBtn  = document.getElementById('btnGenerateQuote');
+  // The header "Quote" button now opens Smart Quote first (single-flow journey).
+  // Smart Quote then opens this generator via window.QuoteGen.open() when the
+  // user taps "Save & Generate Quote PDF". There is no longer a direct header
+  // binding into the quote generator.
   const closeBtn = document.getElementById('quoteGenClose');
   const runBtn   = document.getElementById('btnRunQuote');
   const backBtn  = document.getElementById('btnQuoteBack');
@@ -788,7 +791,9 @@ function initMyRates() {
     if (photoLblTxt)  photoLblTxt.textContent = '\uD83D\uDCF7 Choose photo\u2026';
   });
 
-  openBtn?.addEventListener('click', openModal);
+  // Public hook for Smart Quote (and any future caller) to open this modal.
+  window.QuoteGen = { open: openModal };
+
   closeBtn?.addEventListener('click', () => overlay.classList.remove('is-open'));
   overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.remove('is-open'); });
 

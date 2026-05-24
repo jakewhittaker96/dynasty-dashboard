@@ -14,7 +14,10 @@
 
 (function initSmartQuote() {
   const overlay  = document.getElementById('smartQuoteOverlay');
-  const openBtn  = document.getElementById('btnSmartQuote');
+  // Single header "Quote" button now owns the whole journey: opens Smart Quote
+  // first (work out the price), then the in-modal "Save & Generate Quote PDF"
+  // hands off to the existing Quote Generator PDF flow.
+  const openBtn  = document.getElementById('btnGenerateQuote');
   const closeBtn = document.getElementById('smartQuoteClose');
   if (!overlay || !openBtn) return;
 
@@ -846,13 +849,17 @@
   function handoffToPdf(quoteEx, specialText) {
     closeModal();
     const qgOverlay = document.getElementById('quoteGenOverlay');
-    const qgBtn     = document.getElementById('btnGenerateQuote');
     if (!qgOverlay) {
       alert('Quote Generator not available — please refresh the page and try again.');
       return;
     }
-    if (qgBtn) qgBtn.click();
-    else qgOverlay.classList.add('is-open');
+    // Quote Generator exposes window.QuoteGen.open() — call it directly so
+    // we don't bounce off the header button (which now opens THIS modal).
+    if (window.QuoteGen && typeof window.QuoteGen.open === 'function') {
+      window.QuoteGen.open();
+    } else {
+      qgOverlay.classList.add('is-open');
+    }
 
     setTimeout(() => {
       const jobType = document.getElementById('qg_jobtype');
