@@ -196,9 +196,24 @@
   }
   tabs.forEach(b => b.addEventListener('click', () => setMethod(b.dataset.method)));
 
+  // ── Override Reality-Check defaults from Running Costs (if set up) ────────
+  // When the user has filled in Running Costs, that becomes the single source
+  // of truth for "what does my business actually cost per day" — Smart Quote's
+  // reality check should reflect it instead of the generic $3,500/$1,000.
+  // Per-quote edits in the modal still work; they just reset to the Running
+  // Costs values on the next open.
+  function applyRunningCostsDefaults() {
+    if (!window.RunningCosts || typeof window.RunningCosts.getDerived !== 'function') return;
+    const d = window.RunningCosts.getDerived();
+    if (!d || !d.costPerDay || d.costPerDay <= 0) return;
+    rates.crewCost     = Math.round(d.costPerDay);
+    rates.profitTarget = Math.round(d.targetProfitPerDay);
+  }
+
   // ── Open / close ──────────────────────────────────────────────────────────
   function openModal() {
     rates = loadRates();
+    applyRunningCostsDefaults();   // Running Costs wins if set up
     lastMarkup = loadDefaultMarkup();
     hydrateRates();
     renderTeam();

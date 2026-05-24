@@ -308,6 +308,7 @@ const dom = {
   tabBar:          $('tabBar'),
   // Views
   viewMoney:       $('viewMoney'),
+  viewRunningCosts:$('viewRunningCosts'),
   viewAll:         $('viewAll'),
   viewSite:        $('viewSite'),
   viewJobs:        $('viewJobs'),
@@ -613,6 +614,7 @@ function buildTabs(bySite) {
 
   if (!portal && !builder) {
     makeTab('__money__', 'Money', null);
+    makeTab('__running__', 'Running Costs', null);
   }
   makeTab('__all__', 'All Jobs', null);
   if (!portal && !builder) {
@@ -679,7 +681,8 @@ function switchTab(siteKey) {
   });
 
   const showOnly = id => {
-    if (dom.viewMoney)     dom.viewMoney.hidden     = id !== 'money';
+    if (dom.viewMoney)        dom.viewMoney.hidden        = id !== 'money';
+    if (dom.viewRunningCosts) dom.viewRunningCosts.hidden = id !== 'running';
     dom.viewAll.hidden      = id !== 'all';
     dom.viewSite.hidden     = id !== 'site';
     dom.viewJobs.hidden     = id !== 'jobs';
@@ -694,6 +697,9 @@ function switchTab(siteKey) {
   if (siteKey === '__money__') {
     showOnly('money');
     if (window.Money) window.Money.render();
+  } else if (siteKey === '__running__') {
+    showOnly('running');
+    if (window.RunningCosts) window.RunningCosts.render();
   } else if (siteKey === '__all__') {
     showOnly('all');
     renderAllJobs(currentBySite);
