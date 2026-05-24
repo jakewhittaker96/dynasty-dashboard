@@ -101,7 +101,12 @@ function calcQuote(fields) {
     const subtotal = ov.subtotal;
     const gstAmt   = includeGST ? subtotal * 0.10 : 0;
     const total    = subtotal + gstAmt;
-    const deposit  = total * 0.30;
+    // Deposit % defaults to 30 when not specified, 0 when the user turned the
+    // deposit toggle off. Bounded [0, 100].
+    const depositRequired = ov.depositRequired !== false;
+    const rawPct = depositRequired ? (ov.depositPct != null ? +ov.depositPct : 30) : 0;
+    const depositPct = Math.max(0, Math.min(100, isNaN(rawPct) ? 30 : rawPct));
+    const deposit = total * (depositPct / 100);
     return {
       grossArea:     0,
       unitCount:     1,
@@ -112,9 +117,11 @@ function calcQuote(fields) {
       isBrickJob:    false,
       isLinealJob:   false,
       _override: {
-        source:        ov.source || 'smartquote',
-        method:        ov.method || null,
-        estimatedDays: ov.estimatedDays || null,
+        source:          ov.source || 'smartquote',
+        method:          ov.method || null,
+        estimatedDays:   ov.estimatedDays || null,
+        depositRequired,
+        depositPct,
       },
     };
   }
@@ -229,7 +236,7 @@ function qgUpdatePreview() {
     <div class="qg-prev-divider"></div>
     ${gstLine}
     <div class="qg-prev-row qg-prev-total"><span>TOTAL</span><strong>${fmtCurrency(c.total)}</strong></div>
-    <div class="qg-prev-row"><span>Deposit (30%)</span><strong>${fmtCurrency(c.deposit)}</strong></div>`;
+    ${c.deposit > 0 ? `<div class="qg-prev-row"><span>Deposit</span><strong>${fmtCurrency(c.deposit)}</strong></div>` : ''}`;
 }
 
 // ── Read form fields ──────────────────────────────────────────────────────────
@@ -268,6 +275,14 @@ worked out how long this job will take:
   Approximately ${days} working day${days === 1 ? '' : 's'}.
 `
       : '';
+    const depReq = calc._override.depositRequired !== false;
+    const depPct = calc._override.depositPct;
+    const balPct = 100 - depPct;
+    const paymentBlock = depReq
+      ? `Deposit (${depPct}% on acceptance): ${fmtCurrency(calc.deposit)}
+Balance on completion (${balPct}%): ${fmtCurrency(calc.total - calc.deposit)}`
+      : `NO DEPOSIT REQUIRED — Full payment (100%) due on completion: ${fmtCurrency(calc.total)}.
+The PAYMENT TERMS and Payment Schedule sections must reflect this — do NOT mention any deposit.`;
     return `
 QUOTE REQUEST — DYNASTY BRICKLAYING
 
@@ -283,8 +298,7 @@ FIXED PRICING — DO NOT RECALCULATE. Use these exact figures in PRICE BREAKDOWN
 Subtotal (ex GST): ${fmtCurrency(calc.subtotal)}
 ${fields.includeGST ? `GST (10%): ${fmtCurrency(calc.gstAmt)}` : 'GST: not included'}
 TOTAL: ${fmtCurrency(calc.total)}
-Deposit (30% on acceptance): ${fmtCurrency(calc.deposit)}
-Balance on completion (70%): ${fmtCurrency(calc.total - calc.deposit)}
+${paymentBlock}
 `.trim();
   }
 
@@ -354,6 +368,20 @@ async function runQuoteGeneration() {
   if (formEl)   formEl.style.display   = 'none';
   if (resultEl) resultEl.style.display = '';
 
+  // Payment-terms bullets depend on whether the user requires a deposit.
+  const _ovDep = (overrideMode && ov.depositRequired !== false);
+  const _ovPct = overrideMode ? (ov.depositPct != null ? +ov.depositPct : 30) : 30;
+  const paymentBullets = (overrideMode && !_ovDep)
+    ? `• Full payment (100%) due on completion: [exact total amount]
+• No deposit required.
+• Payment accepted by bank transfer`
+    : `• ${_ovPct}% deposit required on acceptance of quote: [exact deposit amount]
+• ${100 - _ovPct}% balance due on completion: [exact balance amount]
+• Payment accepted by bank transfer`;
+  const acceptanceLine = (overrideMode && !_ovDep)
+    ? 'This quote is valid for 30 days from the date above. To accept, please sign below and return.'
+    : 'This quote is valid for 30 days from the date above. To accept, please sign below and return with the deposit payment.';
+
   const systemPrompt = `You are an expert bricklaying estimator with 15 years of experience working in Australia. You work for Dynasty Bricklaying & Pressure Cleaning.
 
 Generate a professional formal quote document for the job described below. Use the exact costs and quantities provided — do NOT recalculate or change the numbers.
@@ -383,16 +411,14 @@ PRICE BREAKDOWN:
 [Table of all costs using the exact figures provided]
 
 PAYMENT TERMS:
-• 30% deposit required on acceptance of quote: [exact deposit amount]
-• 70% balance due on completion: [exact balance amount]
-• Payment accepted by bank transfer
+${paymentBullets}
 
 EXCLUSIONS & NOTES:
 [List relevant exclusions for this specific job type — e.g. footings, permits, scaffolding hire, rubbish removal, existing structure demolition, etc.]
 [Add any relevant site or job-specific notes based on special requirements]
 
 ACCEPTANCE:
-This quote is valid for 30 days from the date above. To accept, please sign below and return with the deposit payment.
+${acceptanceLine}
 
 Client Signature: _________________________ Date: ___________
 Dynasty Representative: _________________________
@@ -498,6 +524,11 @@ function generateQuotePDF(quoteText, fields, calc) {
   const total      = calc.total;
   const deposit    = calc.deposit;
   const balance    = total - deposit;
+  // Deposit options (only set when Smart Quote has handed off; default true/30
+  // otherwise to preserve historical behaviour).
+  const depositRequired = calc._override ? (calc._override.depositRequired !== false) : true;
+  const depositPct      = calc._override ? (calc._override.depositPct ?? 30) : 30;
+  const balancePct      = 100 - depositPct;
 
   // Template variant
   const isPC       = /pressure\s*clean/i.test(fields.jobType);
@@ -558,22 +589,33 @@ function generateQuotePDF(quoteText, fields, calc) {
     ? 'This agreement sets out the terms and conditions for pressure cleaning services provided by the contractor. By accepting this quote the client agrees to the following terms.'
     : 'This contract outlines the terms and conditions for the construction project between the contractor and the client. It includes details on scope of work, payment schedule, and any variations. Both parties agree to adhere to applicable Australian Standards.';
 
+  // Payment / acceptance clauses adapt to whether a deposit is required.
+  const tcPaymentPC = depositRequired
+    ? `A ${depositPct}% deposit is required on acceptance. The balance of ${balancePct}% is due upon completion. Invoices are payable within 7 days of issue. Overdue accounts may incur interest at 10% per annum.`
+    : `No deposit is required. Full payment (100%) is due upon completion. Invoices are payable within 7 days of issue. Overdue accounts may incur interest at 10% per annum.`;
+  const tcPaymentStd = depositRequired
+    ? `A ${depositPct}% deposit is required upon acceptance before works commence. The remaining ${balancePct}% is due on practical completion. All invoices are payable within 7 days. Overdue accounts may incur interest at 10% per annum.`
+    : `No deposit is required. Full payment (100%) is due on practical completion. All invoices are payable within 7 days. Overdue accounts may incur interest at 10% per annum.`;
+  const tcAcceptance = depositRequired
+    ? 'This quote is valid for 30 days from the issue date. Acceptance is confirmed by written approval and payment of the deposit.'
+    : 'This quote is valid for 30 days from the issue date. Acceptance is confirmed by written approval and signed return of this document.';
+
   const tcSections = isPC ? [
     ['1. Scope of Work', 'The contractor agrees to carry out the pressure cleaning works as described in this quote. Any additional areas or surfaces not listed are excluded and will be quoted separately.'],
     ['2. Water & Surface Conditions', 'The client is responsible for ensuring that an adequate water supply is available on site at no cost to the contractor. The contractor accepts no liability for pre-existing surface damage, efflorescence, staining, or deterioration that cannot be removed by standard pressure cleaning methods.'],
     ['3. Surface Damage Liability', 'Pressure cleaning may dislodge loose mortar, paint, or damaged material. The contractor will take all reasonable care but accepts no liability for pre-existing weakened surfaces. Any known fragile areas must be disclosed by the client prior to commencement.'],
-    ['4. Payment', 'A 30% deposit is required on acceptance. The balance of 70% is due upon completion. Invoices are payable within 7 days of issue. Overdue accounts may incur interest at 10% per annum.'],
+    ['4. Payment', tcPaymentPC],
     ['5. Variations', 'Any additional work requested after acceptance will be treated as a variation and priced accordingly in writing before the work commences.'],
-    ['6. Acceptance', 'This quote is valid for 30 days from the issue date. Acceptance is confirmed by written approval and payment of the deposit.'],
+    ['6. Acceptance', tcAcceptance],
   ] : [
     ['1. Scope of Work', 'The contractor agrees to complete the masonry works as described in this quote. Any variation must be approved in writing by both parties before additional work commences. Approved variations may incur additional charges.'],
-    ['2. Payment', 'A 30% deposit is required upon acceptance before works commence. The remaining 70% is due on practical completion. All invoices are payable within 7 days. Overdue accounts may incur interest at 10% per annum.'],
+    ['2. Payment', tcPaymentStd],
     ['3. Variations', 'Changes requested after acceptance will be treated as variations and must be agreed in writing. The contractor is not obliged to proceed with a variation until formally approved.'],
     ['4. Delays & Extensions of Time', 'The contractor will make every effort to meet the agreed timeframe. Delays caused by weather, site access issues, supply disruptions, or client-directed changes will extend the completion date without penalty to the contractor.'],
     ['5. Liability & Insurance', 'The contractor holds current public liability insurance. Liability is limited to the value of this contract. No liability is accepted for indirect or consequential loss.'],
     ['6. Defects & Warranty', 'All works will be completed in a proper and workmanlike manner. Defects arising directly from workmanship reported within 90 days of completion will be rectified at no charge. This does not cover third-party damage or normal wear and tear.'],
     ['7. Disputes', 'Disputes will be subject to Australian law. Both parties agree to attempt good-faith negotiation before formal proceedings.'],
-    ['8. Acceptance', 'This quote is valid for 30 days. Acceptance is confirmed by written approval and payment of the deposit.'],
+    ['8. Acceptance', tcAcceptance],
   ];
 
   const tcHtml = tcSections.map(([heading, body]) =>
@@ -711,14 +753,19 @@ p { margin-bottom: 12px; }
   <!-- Payment schedule -->
   <div style="margin-top:20px;background:#f8f8f8;border-radius:6px;padding:14px 16px">
     <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:#1a1a1a">Payment Schedule</div>
+    ${depositRequired ? `
     <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
-      <span style="color:#555">30% deposit on acceptance</span>
+      <span style="color:#555">${depositPct}% deposit on acceptance</span>
       <strong>${money(deposit)}</strong>
     </div>
     <div style="display:flex;justify-content:space-between;font-size:13px">
-      <span style="color:#555">70% balance on completion</span>
+      <span style="color:#555">${balancePct}% balance on completion</span>
       <strong>${money(balance)}</strong>
-    </div>
+    </div>` : `
+    <div style="display:flex;justify-content:space-between;font-size:13px">
+      <span style="color:#555">100% due on completion</span>
+      <strong>${money(total)}</strong>
+    </div>`}
   </div>
 
   <!-- Signature block -->

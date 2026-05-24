@@ -260,6 +260,33 @@
   closeBtn?.addEventListener('click', closeModal);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
 
+  // ── Deposit toggle (single instance, applies to whichever method generates) ─
+  const depositReqEl  = document.getElementById('sqDepositRequired');
+  const depositPctEl  = document.getElementById('sqDepositPct');
+  const depositWrap   = document.querySelector('.sq-payment-options');
+  const depositHelper = document.getElementById('sqPaymentHelper');
+
+  function refreshDepositHelper() {
+    if (!depositHelper) return;
+    const required = depositReqEl?.checked ?? true;
+    const pct = clampPct(parseFloat(depositPctEl?.value));
+    depositWrap?.classList.toggle('sq-no-deposit', !required);
+    if (!required) {
+      depositHelper.textContent = 'No deposit. PDF will show "Full payment (100%) due on completion."';
+    } else {
+      const balance = 100 - pct;
+      depositHelper.textContent = `PDF will show a ${pct}% deposit on acceptance, with the ${balance}% balance due on completion.`;
+    }
+  }
+  function clampPct(v) {
+    if (isNaN(v) || v < 0) return 30;
+    if (v > 100) return 100;
+    return v;
+  }
+  depositReqEl?.addEventListener('change', refreshDepositHelper);
+  depositPctEl?.addEventListener('input',  refreshDepositHelper);
+  refreshDepositHelper();
+
   // ── Render the Running Costs banner cards on both panes ───────────────────
   function renderRcCards() {
     const crewCard  = document.getElementById('sqCrewRcCard');
@@ -844,7 +871,9 @@
         alert('Enter some numbers first — the quote is currently $0.');
         return;
       }
-      handoffToPdf(quoteEx, specialLines.join('\n'), method, estimatedDays);
+      const depositRequired = depositReqEl?.checked ?? true;
+      const depositPct = depositRequired ? clampPct(parseFloat(depositPctEl?.value)) : 0;
+      handoffToPdf(quoteEx, specialLines.join('\n'), method, estimatedDays, depositRequired, depositPct);
     });
   });
 
@@ -852,7 +881,7 @@
     return materials[method].map(m => ({ name: m.name, cost: m.cost, markup: m.markup, lineTotal: matLineTotal(m) }));
   }
 
-  function handoffToPdf(quoteEx, specialText, method, estimatedDays) {
+  function handoffToPdf(quoteEx, specialText, method, estimatedDays, depositRequired, depositPct) {
     closeModal();
     const qgOverlay = document.getElementById('quoteGenOverlay');
     if (!qgOverlay) {
@@ -906,10 +935,12 @@
       // in the LABOUR ESTIMATE section, instead of inventing one from brick
       // count and lay rate.
       window.__smartQuoteOverride = {
-        subtotal:      Math.round(quoteEx * 100) / 100,
-        method:        method || null,
-        source:        'smartquote',
-        estimatedDays: estimatedDays > 0 ? estimatedDays : null,
+        subtotal:        Math.round(quoteEx * 100) / 100,
+        method:          method || null,
+        source:          'smartquote',
+        estimatedDays:   estimatedDays > 0 ? estimatedDays : null,
+        depositRequired: depositRequired !== false,
+        depositPct:      (depositRequired === false) ? 0 : (depositPct || 30),
       };
     }, 120);
   }

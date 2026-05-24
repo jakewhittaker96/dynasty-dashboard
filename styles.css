@@ -7186,3 +7186,70 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
   font-variant-numeric: tabular-nums;
 }
 .sq-cr-margin:empty { display: none; }
+
+/* ─── Deposit / payment options (Smart Quote modal) ───────────────────────── */
+.sq-payment-options {
+  margin: 0 0 1.25rem;
+  padding: 0.85rem 1rem;
+  background: #0c0c0c;
+  border: 1px solid #1f1f1f;
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+.sq-payment-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  cursor: pointer;
+  user-select: none;
+  font-size: 0.85rem;
+  color: var(--text-sub);
+  font-weight: 600;
+}
+.sq-payment-toggle input[type=checkbox] {
+  accent-color: var(--gold);
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  margin: 0;
+  flex-shrink: 0;
+}
+.sq-payment-toggle .sq-payment-label { line-height: 1.3; }
+
+.sq-payment-pct {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  justify-self: end;
+}
+.sq-payment-pct label { font-weight: 600; }
+.sq-payment-pct .calc-input {
+  width: 68px;
+  padding: 0.35rem 0.45rem;
+  font-size: 0.88rem;
+  text-align: right;
+  background: #0b0b0b;
+  border-color: #2a2a2a;
+}
+.sq-payment-pct .calc-input:focus { border-color: var(--gold); background: #111; }
+
+.sq-payment-helper {
+  grid-column: 1 / -1;
+  margin: 0.15rem 0 0;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+/* Hide the pct row when deposit not required */
+.sq-payment-options.sq-no-deposit .sq-payment-pct { display: none; }
+
+@media (max-width: 520px) {
+  .sq-payment-options { grid-template-columns: 1fr; }
+  .sq-payment-pct { justify-self: start; }
+}

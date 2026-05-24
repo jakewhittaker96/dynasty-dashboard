@@ -880,6 +880,22 @@
         </div>
 
         <!-- ══════════════════════════════════════════════════════════════
+             PAYMENT OPTIONS (applies to whichever method generates the PDF)
+             ══════════════════════════════════════════════════════════════ -->
+        <div class="sq-payment-options">
+          <label class="sq-payment-toggle">
+            <input type="checkbox" id="sqDepositRequired" checked />
+            <span class="sq-payment-label">Require a deposit on this job</span>
+          </label>
+          <div class="sq-payment-pct" id="sqDepositPctRow">
+            <label for="sqDepositPct">Deposit</label>
+            <input type="number" id="sqDepositPct" class="calc-input" min="0" max="100" step="5" value="30" />
+            <span>%</span>
+          </div>
+          <p class="sq-payment-helper" id="sqPaymentHelper">PDF will show a 30% deposit on acceptance, with the 70% balance due on completion.</p>
+        </div>
+
+        <!-- ══════════════════════════════════════════════════════════════
              METHOD 1 — PER BRICK + EXTRAS
              ══════════════════════════════════════════════════════════════ -->
         <section class="sq-pane sq-pane--active" data-pane="brick">
