@@ -242,6 +242,9 @@
 
   // ── Open / close ──────────────────────────────────────────────────────────
   function openModal() {
+    // Clear any stale subtotal override from a previous session — it'll be
+    // set fresh by handoffToPdf() if the user proceeds to Step 2.
+    window.__smartQuoteOverride = null;
     rates = loadRates();
     applyRunningCostsDefaults();   // Running Costs wins
     lastMarkup = loadDefaultMarkup();
@@ -838,7 +841,7 @@
         alert('Enter some numbers first — the quote is currently $0.');
         return;
       }
-      handoffToPdf(quoteEx, specialLines.join('\n'));
+      handoffToPdf(quoteEx, specialLines.join('\n'), method);
     });
   });
 
@@ -846,7 +849,7 @@
     return materials[method].map(m => ({ name: m.name, cost: m.cost, markup: m.markup, lineTotal: matLineTotal(m) }));
   }
 
-  function handoffToPdf(quoteEx, specialText) {
+  function handoffToPdf(quoteEx, specialText, method) {
     closeModal();
     const qgOverlay = document.getElementById('quoteGenOverlay');
     if (!qgOverlay) {
@@ -889,6 +892,17 @@
       }
       const special = document.getElementById('qg_special');
       if (special) special.value = specialText || '';
+
+      // ── Set the subtotal override AFTER all dispatched events have run ─────
+      // calcQuote() in quotegen.js reads window.__smartQuoteOverride.subtotal
+      // and uses it verbatim, so the PDF total can never drift from what the
+      // calculator showed — regardless of saved rates, dim-mode quirks, or
+      // form state that might otherwise sneak into the recompute.
+      window.__smartQuoteOverride = {
+        subtotal: Math.round(quoteEx * 100) / 100,
+        method:   method || null,
+        source:   'smartquote',
+      };
     }, 120);
   }
 

@@ -90,6 +90,31 @@ function bricksPerM2(brickType) {
 function calcQuote(fields) {
   const { jobType, brickType, dimMode, length, height, area, rate, includeMaterials, markup, includeGST } = fields;
 
+  // ── Smart Quote subtotal override ───────────────────────────────────────────
+  // When Smart Quote hands off, it sets window.__smartQuoteOverride to its
+  // exact ex-GST subtotal. We honour it verbatim instead of recomputing from
+  // form fields — the calculator's number is the single source of truth.
+  // Saved per-job-type rates, dim-mode quirks, or stray user nudges can no
+  // longer drift the PDF total away from what the calculator showed.
+  const ov = window.__smartQuoteOverride;
+  if (ov && typeof ov.subtotal === 'number' && ov.subtotal > 0) {
+    const subtotal = ov.subtotal;
+    const gstAmt   = includeGST ? subtotal * 0.10 : 0;
+    const total    = subtotal + gstAmt;
+    const deposit  = total * 0.30;
+    return {
+      grossArea:     0,
+      unitCount:     1,
+      unitLabel:     'lump sum',
+      labourCost:    subtotal,
+      materialsCost: 0,
+      subtotal, gstAmt, total, deposit,
+      isBrickJob:    false,
+      isLinealJob:   false,
+      _override:     { source: ov.source || 'smartquote', method: ov.method || null },
+    };
+  }
+
   // Compute gross area
   let grossArea = dimMode === 'area' ? area : length * height;
   grossArea = Math.max(0, grossArea);
@@ -226,6 +251,30 @@ function qgReadFields() {
 
 // ── Build context for Claude ──────────────────────────────────────────────────
 function buildQuoteContext(fields, calc) {
+  // When Smart Quote drove the pricing, the price is fixed — give Claude a
+  // tighter, override-aware prompt so the scope description leans on the
+  // user-entered breakdown (in qg_special) instead of the empty dimensions.
+  if (calc._override) {
+    return `
+QUOTE REQUEST — DYNASTY BRICKLAYING
+
+Client: ${fields.client}
+Address: ${fields.address}
+Job Type: ${fields.jobType}
+Estimated Start: ${fields.startDate || 'TBC'}
+
+JOB DETAILS (use these for the SCOPE OF WORK section):
+${fields.special || 'See specifications discussed with the client.'}
+
+FIXED PRICING — DO NOT RECALCULATE. Use these exact figures in PRICE BREAKDOWN:
+Subtotal (ex GST): ${fmtCurrency(calc.subtotal)}
+${fields.includeGST ? `GST (10%): ${fmtCurrency(calc.gstAmt)}` : 'GST: not included'}
+TOTAL: ${fmtCurrency(calc.total)}
+Deposit (30% on acceptance): ${fmtCurrency(calc.deposit)}
+Balance on completion (70%): ${fmtCurrency(calc.total - calc.deposit)}
+`.trim();
+  }
+
   const rateLabel = JOB_RATE_LABELS[fields.jobType] || '$ per unit';
   const dimDesc = fields.dimMode === 'area'
     ? `${fields.area} m²`
@@ -259,14 +308,20 @@ Balance on completion (70%): ${fmtCurrency(calc.total - calc.deposit)}
 // ── Generate quote via Claude ─────────────────────────────────────────────────
 async function runQuoteGeneration() {
   const fields = qgReadFields();
+  // Override-mode skips rate / dimensions validation since Smart Quote has
+  // already produced the final ex-GST subtotal.
+  const ov = window.__smartQuoteOverride;
+  const overrideMode = ov && typeof ov.subtotal === 'number' && ov.subtotal > 0;
 
   if (!fields.client)  { showToast('Client name is required', 'error'); return; }
   if (!fields.address) { showToast('Job address is required', 'error'); return; }
   if (!fields.jobType) { showToast('Please select a job type', 'error'); return; }
-  if (!fields.rate)    { showToast('Please enter your rate for this job', 'error'); return; }
+  if (!overrideMode && !fields.rate) { showToast('Please enter your rate for this job', 'error'); return; }
 
-  const hasDim = fields.dimMode === 'area' ? fields.area > 0 : (fields.length > 0 || fields.height > 0);
-  if (!hasDim) { showToast('Please enter the job dimensions', 'error'); return; }
+  if (!overrideMode) {
+    const hasDim = fields.dimMode === 'area' ? fields.area > 0 : (fields.length > 0 || fields.height > 0);
+    if (!hasDim) { showToast('Please enter the job dimensions', 'error'); return; }
+  }
 
   const calc = calcQuote(fields);
   const context = buildQuoteContext(fields, calc);
