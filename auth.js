@@ -39,6 +39,27 @@
     const dashboard   = $('dashboardRoot');
     if (loginScreen) loginScreen.style.display = 'none';
     if (dashboard)   dashboard.hidden = false;
+    // Safety net — the DB trigger on auth.users creates the profile row at
+    // signup. This upsert is for users who existed BEFORE the trigger was
+    // applied (i.e. accounts created in Chunk 1 before the SQL was run).
+    // Idempotent: ignoreDuplicates means no-op when the row already exists.
+    ensureProfile(session);
+  }
+
+  async function ensureProfile(session) {
+    if (!session?.user?.id || !window.sb) return;
+    try {
+      await window.sb
+        .from('profiles')
+        .upsert(
+          { id: session.user.id, email: session.user.email || null },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+    } catch (err) {
+      // Quietly log — every feature still reads/writes localStorage in this
+      // chunk, so a profile-row hiccup doesn't break anything user-facing.
+      console.warn('[auth] ensureProfile upsert failed:', err?.message || err);
+    }
   }
 
   function markLoggedOut() {
