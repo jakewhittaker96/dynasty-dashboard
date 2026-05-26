@@ -2191,13 +2191,17 @@ setInterval(loadSheet, 5 * 60 * 1000);
     logoutBtn.addEventListener('click', () => {
       closeSettings();
       // If signed in via Supabase magic link, sign out there too — this calls
-      // signOut(), clears sessionStorage, and reloads the page so all in-memory
-      // module state rebuilds cleanly against the login screen.
+      // signOut(), wipes per-user cache, clears sessionStorage, and reloads
+      // the page so all in-memory module state rebuilds cleanly.
       if (typeof window.dynastySignOut === 'function') {
         window.dynastySignOut();
         return;
       }
-      // Fallback for the PIN-only flow (Supabase library not loaded).
+      // PIN-only fallback (Supabase library not loaded). Still wipe per-user
+      // business cache so the next user on this browser sees nothing.
+      if (typeof window.dynastyWipeCache === 'function') {
+        window.dynastyWipeCache();
+      }
       sessionStorage.clear();
       const dashboard = document.getElementById('dashboardRoot');
       const loginScreen = document.getElementById('loginScreen');

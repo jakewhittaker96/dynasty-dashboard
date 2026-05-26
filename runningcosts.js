@@ -81,9 +81,21 @@
     return base;
   }
 
+  // ── Per-user namespacing (privacy fix) ────────────────────────────────────
+  // Reads/writes use `${KEY}:${uid}` so two users on the same browser can
+  // never read each other's cache. If no UID is set (no Supabase session),
+  // load() returns defaults and save() is a no-op — meaning PIN-only or
+  // logged-out sessions display empty data instead of cached data.
+  function nsKey() {
+    const uid = (typeof window.dynastyGetUid === 'function') ? window.dynastyGetUid() : null;
+    return uid ? `${KEY}:${uid}` : null;
+  }
+
   function load() {
+    const k = nsKey();
+    if (!k) return clone(DEFAULTS);
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = localStorage.getItem(k);
       if (!raw) return clone(DEFAULTS);
       return applyDefaults(JSON.parse(raw));
     } catch (_) { return clone(DEFAULTS); }
@@ -98,12 +110,16 @@
   let userHasInteracted = false;
   function save() {
     userHasInteracted = true;
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {}
+    const k = nsKey();
+    if (!k) return;   // no UID = no save (and the screen showed empty anyway)
+    try { localStorage.setItem(k, JSON.stringify(state)); } catch (_) {}
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = setTimeout(() => { pushToSupabase().catch(() => {}); }, 600);
   }
   function isSavedSetup() {
-    try { return !!localStorage.getItem(KEY); } catch (_) { return false; }
+    const k = nsKey();
+    if (!k) return false;
+    try { return !!localStorage.getItem(k); } catch (_) { return false; }
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -170,22 +186,16 @@
       // don't overwrite it.
       if (userHasInteracted) return;
       state = applyDefaults(cloudData);
-      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {}
+      const k = nsKey();
+      if (k) {
+        try { localStorage.setItem(k, JSON.stringify(state)); } catch (_) {}
+      }
       if (rendered) { mountView(); refreshAll(); }
     } else if (isSavedSetup()) {
-      // Cloud empty + local has data → one-shot migration. The upsert in
-      // pushToSupabase creates the row first time.
-      //
-      // ── Ownership guard (added after the shared-browser bleed bug) ───────
-      // localStorage is per-browser. Only migrate if the cache is explicitly
-      // stamped as belonging to THIS user — otherwise the data is from a
-      // different account that previously used this browser, and migrating
-      // it would copy their data under our user_id.
-      const userId = await currentUserId();
-      let owner = null;
-      try { owner = localStorage.getItem('dynastyDataOwner'); } catch (_) {}
-      if (owner !== userId) return;
-
+      // Cloud empty + local has data under this user's namespace → one-shot
+      // migration. With per-user namespacing, isSavedSetup() is true ONLY
+      // for the current uid's namespaced key, so we can't accidentally
+      // upload another user's cache under this account.
       state = state || load();
       pushToSupabase().catch(() => {});
     }

@@ -96,57 +96,83 @@
     } catch (_) { return null; }
   }
 
+  // ── Per-user namespacing (privacy fix) ────────────────────────────────────
+  // Every business-data localStorage key is suffixed `:${uid}` so two users
+  // on the same browser are structurally isolated. If no UID is set (no
+  // Supabase session), reads return defaults and writes are no-ops — meaning
+  // PIN-only / logged-out sessions show empty data instead of cached data.
+  function nsKey(base) {
+    const uid = (typeof window.dynastyGetUid === 'function') ? window.dynastyGetUid() : null;
+    return uid ? `${base}:${uid}` : null;
+  }
+
   function loadRates() {
+    const k = nsKey(RATES_KEY);
+    if (!k) return { ...DEFAULT_RATES };
     try {
-      const raw = localStorage.getItem(RATES_KEY);
+      const raw = localStorage.getItem(k);
       if (!raw) return { ...DEFAULT_RATES };
       return { ...DEFAULT_RATES, ...JSON.parse(raw) };
     } catch (_) { return { ...DEFAULT_RATES }; }
   }
   function saveRates(r) {
     userRatesInteracted = true;
-    try { localStorage.setItem(RATES_KEY, JSON.stringify(r)); } catch (_) {}
+    const k = nsKey(RATES_KEY);
+    if (!k) return;
+    try { localStorage.setItem(k, JSON.stringify(r)); } catch (_) {}
     scheduleCloudRatesPush();
   }
   function loadTeam() {
-    try {
-      const raw = localStorage.getItem(TEAM_KEY);
-      if (raw) {
-        const arr = JSON.parse(raw);
-        if (Array.isArray(arr) && arr.length > 0) {
-          return arr.map((m, i) => ({
-            id:   m.id || `tm-${i}-${Date.now()}`,
-            name: String(m.name || 'Member'),
-            cost: Math.max(0, parseFloat(m.cost) || 0),
-          }));
+    const k = nsKey(TEAM_KEY);
+    if (k) {
+      try {
+        const raw = localStorage.getItem(k);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr) && arr.length > 0) {
+            return arr.map((m, i) => ({
+              id:   m.id || `tm-${i}-${Date.now()}`,
+              name: String(m.name || 'Member'),
+              cost: Math.max(0, parseFloat(m.cost) || 0),
+            }));
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     return DEFAULT_TEAM.map((m, i) => ({ id: `tm-${i}`, name: m.name, cost: m.cost }));
   }
   function saveTeam(t) {
     userRatesInteracted = true;
+    const k = nsKey(TEAM_KEY);
+    if (!k) return;
     try {
-      localStorage.setItem(TEAM_KEY, JSON.stringify(t.map(m => ({ id: m.id, name: m.name, cost: m.cost }))));
+      localStorage.setItem(k, JSON.stringify(t.map(m => ({ id: m.id, name: m.name, cost: m.cost }))));
     } catch (_) {}
     scheduleCloudRatesPush();
   }
   function loadDefaultMarkup() {
-    const v = parseFloat(localStorage.getItem(MARKUP_KEY));
+    const k = nsKey(MARKUP_KEY);
+    if (!k) return 20;
+    const v = parseFloat(localStorage.getItem(k));
     return (isNaN(v) || v < 0) ? 20 : v;
   }
   function saveDefaultMarkup(v) {
-    try { localStorage.setItem(MARKUP_KEY, String(v)); } catch (_) {}
+    const k = nsKey(MARKUP_KEY);
+    if (!k) return;
+    try { localStorage.setItem(k, String(v)); } catch (_) {}
   }
   function logQuote(record) {
     const augmented = { timestamp: new Date().toISOString(), ...record };
-    try {
-      const raw = localStorage.getItem(LOG_KEY);
-      const arr = raw ? JSON.parse(raw) : [];
-      arr.push(augmented);
-      const trimmed = arr.length > 500 ? arr.slice(-500) : arr;
-      localStorage.setItem(LOG_KEY, JSON.stringify(trimmed));
-    } catch (_) {}
+    const k = nsKey(LOG_KEY);
+    if (k) {
+      try {
+        const raw = localStorage.getItem(k);
+        const arr = raw ? JSON.parse(raw) : [];
+        arr.push(augmented);
+        const trimmed = arr.length > 500 ? arr.slice(-500) : arr;
+        localStorage.setItem(k, JSON.stringify(trimmed));
+      } catch (_) {}
+    }
     // Fire-and-forget cloud append — never block quote generation.
     pushQuoteRow(augmented).catch(() => {});
   }
@@ -208,7 +234,8 @@
       if (userRatesInteracted) return;  // race protection — user's in-flight save will push instead
       if (cloud.rates && typeof cloud.rates === 'object') {
         rates = { ...DEFAULT_RATES, ...cloud.rates };
-        try { localStorage.setItem(RATES_KEY, JSON.stringify(rates)); } catch (_) {}
+        const rk = nsKey(RATES_KEY);
+        if (rk) { try { localStorage.setItem(rk, JSON.stringify(rates)); } catch (_) {} }
       }
       if (Array.isArray(cloud.crew) && cloud.crew.length > 0) {
         team = cloud.crew.map((m, i) => ({
@@ -218,9 +245,12 @@
         }));
         teamQtys = {};
         team.forEach((m, i) => { teamQtys[m.id] = DEFAULT_QTYS[i] ?? 0; });
-        try {
-          localStorage.setItem(TEAM_KEY, JSON.stringify(team.map(m => ({ id: m.id, name: m.name, cost: m.cost }))));
-        } catch (_) {}
+        const tk = nsKey(TEAM_KEY);
+        if (tk) {
+          try {
+            localStorage.setItem(tk, JSON.stringify(team.map(m => ({ id: m.id, name: m.name, cost: m.cost }))));
+          } catch (_) {}
+        }
       }
       // If modal is open, re-hydrate inputs + team rows to reflect cloud data.
       if (overlay && overlay.classList.contains('is-open')) {
@@ -229,16 +259,12 @@
         recalcAll();
       }
     } else {
-      // Cloud empty: migrate local up if anything saved AND the cache is
-      // explicitly stamped as belonging to THIS user. Without the ownership
-      // guard, a fresh user logging in on a browser with the previous user's
-      // cache would upload that data under their own account.
-      const userId = await currentUserId();
-      let owner = null;
-      try { owner = localStorage.getItem('dynastyDataOwner'); } catch (_) {}
-      if (owner !== userId) return;
-
-      const hasLocal = !!localStorage.getItem(RATES_KEY) || !!localStorage.getItem(TEAM_KEY);
+      // Cloud empty: migrate local up if anything saved under THIS user's
+      // namespace. With per-user namespacing the dynastyDataOwner stamp guard
+      // is no longer required — keys are structurally isolated per uid.
+      const rk = nsKey(RATES_KEY);
+      const tk = nsKey(TEAM_KEY);
+      const hasLocal = (rk && !!localStorage.getItem(rk)) || (tk && !!localStorage.getItem(tk));
       if (hasLocal) pushRatesToCloud().catch(() => {});
     }
   }
@@ -268,16 +294,13 @@
     if (logMigrated || !window.sb) return;
     const userId = await currentUserId();
     if (!userId) return;
-    // Ownership guard — only migrate the local log if it's stamped as
-    // belonging to THIS user. Without this, a shared-browser user-switch
-    // would copy the previous account's quote history under the new account.
-    let owner = null;
-    try { owner = localStorage.getItem('dynastyDataOwner'); } catch (_) {}
-    if (owner !== userId) { logMigrated = true; return; }
-
+    // Per-user namespacing means LOG_KEY:${uid} can only contain THIS user's
+    // history — no cross-account contamination possible at the read level.
+    const k = nsKey(LOG_KEY);
+    if (!k) { logMigrated = true; return; }
     let localLog;
     try {
-      const raw = localStorage.getItem(LOG_KEY);
+      const raw = localStorage.getItem(k);
       localLog = raw ? JSON.parse(raw) : [];
     } catch (_) { localLog = []; }
     if (!Array.isArray(localLog) || localLog.length === 0) {

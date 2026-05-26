@@ -28,38 +28,103 @@
   // parses; we re-fetch them when needed.
   const $ = (id) => document.getElementById(id);
 
-  // ── localStorage cache-owner stamp (prevents data bleed across accounts) ─
-  // Background: localStorage is per-BROWSER, not per-user. Without this stamp,
-  // if User A is logged in on this Mac and User B later logs in on the same
-  // Mac, B's "migrate-on-first-load" path would adopt A's cached data and
-  // upload it under B's account. To stop that, every login stamps
-  // localStorage with the current user's id; on user-switch we wipe the
-  // Supabase-synced cache so B starts fresh from the cloud.
-  //
-  // RLS in Postgres is untouched — this is purely about the client-side cache.
-  const DATA_OWNER_KEY = 'dynastyDataOwner';
-  const CACHE_KEYS = [
-    'dynastyRunningCosts',     // Chunk 3a — Running Costs
-    'dynastySmartQuoteRates',  // Chunk 3b — Smart Quote rates sheet
-    'dynastyCrewRates',        // Chunk 3b — Crew makeup
-    'dynastyQuoteLog',         // Chunk 3b — Quote log (append-only)
+  // ════════════════════════════════════════════════════════════════════════
+  // PER-USER CACHE SAFETY (privacy fix — prevents cross-account data leak)
+  // ════════════════════════════════════════════════════════════════════════
+  // Rules enforced here:
+  //   1. localStorage business-data keys are NAMESPACED per user (`base:UID`).
+  //   2. The current effective UID is held in sessionStorage (per-tab) and
+  //      set ONLY by Supabase auth events. PIN unlock does NOT mint a UID.
+  //   3. With no UID, namespaced reads return null → data screens render
+  //      empty. PIN-only sessions on a browser without a Supabase session
+  //      therefore see no cached business data — by design.
+  //   4. On logout / no-session-detected / user-switch we wipe every base
+  //      key AND every `base:*` namespaced variant. Cloud re-populates on
+  //      next sign-in for the rightful user.
+  //   5. RLS in Postgres is untouched — this is purely client-side.
+
+  const CURRENT_UID_KEY     = 'dynasty-current-uid';   // sessionStorage (per-tab)
+  const LEGACY_OWNER_KEY    = 'dynastyDataOwner';      // previous fix, now redundant
+  // Every localStorage key that stores PER-USER business data. Wiped on
+  // logout and whenever no authenticated session is detected. NOT included:
+  // dynasty-pin, dynasty-portal-pin, dynasty-anthropic-key, dynasty-biz-filter,
+  // and Supabase SDK keys (sb-*) — those are browser-config, not user data.
+  const CACHE_BASE_KEYS = [
+    // Already cloud-synced (Chunk 3a/3b)
+    'dynastyRunningCosts',
+    'dynastySmartQuoteRates',
+    'dynastyCrewRates',
+    'dynastyQuoteLog',
+    'dynastyMaterialsMarkup',
+    // Per-user business data not yet cloud-synced — wipe-only protection
+    'dynastyJobs',
+    'dynastyClients',
+    'dynasty-my-rates',
+    'dynasty-quote-counter',
+    'dynasty-chase-log',
+    'dynasty-business-profile',
+    'dynasty-brick-prices',
+    'dynasty-safety',
+    'dynasty-sched-crew',
+    'dynasty-sched-jobs',
+    'dynasty-subbies',
+    'dynasty-weekly-wages',
+    'dynasty-resolved-problems',
+    'dynasty-completed-sites',
+    'xeroToken',
   ];
 
-  function ensureCacheOwnership(userId) {
-    if (!userId) return;
-    try {
-      const owner = localStorage.getItem(DATA_OWNER_KEY);
-      if (owner !== userId) {
-        // Owner mismatch OR no stamp set yet → wipe the per-user cache so it
-        // can't bleed into the new user's session.
-        CACHE_KEYS.forEach(k => {
-          try { localStorage.removeItem(k); } catch (_) {}
-        });
-        if (owner) console.info('[auth] cache owner changed — wiped per-user cache');
-      }
-      localStorage.setItem(DATA_OWNER_KEY, userId);
-    } catch (_) { /* localStorage disabled — nothing to do */ }
+  function getCurrentUid() {
+    try { return sessionStorage.getItem(CURRENT_UID_KEY); } catch (_) { return null; }
   }
+
+  function wipeNamespacedFor(uid) {
+    if (!uid) return;
+    CACHE_BASE_KEYS.forEach(base => {
+      try { localStorage.removeItem(`${base}:${uid}`); } catch (_) {}
+    });
+  }
+
+  // Wipe every per-user business key — both base (legacy non-namespaced) AND
+  // every `base:*` variant for any user. Used on signOut and on every page
+  // load where no Supabase session is detected.
+  function wipeAllBusinessCache() {
+    const toRemove = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        const matches = CACHE_BASE_KEYS.some(base => k === base || k.startsWith(base + ':'));
+        if (matches) toRemove.push(k);
+      }
+    } catch (_) {}
+    toRemove.forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+    try { localStorage.removeItem(LEGACY_OWNER_KEY); } catch (_) {}
+  }
+
+  function setCurrentUid(uid) {
+    const old = getCurrentUid();
+    if (uid) {
+      if (old && old !== uid) {
+        // User changed in this tab — wipe outgoing user's cache before claiming.
+        wipeNamespacedFor(old);
+        console.info('[auth] user changed in tab — wiped previous uid cache');
+      }
+      try { sessionStorage.setItem(CURRENT_UID_KEY, uid); } catch (_) {}
+    } else {
+      // Logging out / no session — wipe everything stored for the prior uid
+      // AND any legacy non-namespaced keys, so PIN-only sessions on this tab
+      // (and any subsequent user) see nothing.
+      if (old) wipeNamespacedFor(old);
+      wipeAllBusinessCache();
+      try { sessionStorage.removeItem(CURRENT_UID_KEY); } catch (_) {}
+    }
+  }
+
+  // Public hooks — data modules use these to namespace their reads/writes,
+  // and the logout button uses dynastyWipeCache for the PIN-fallback path.
+  window.dynastyGetUid    = getCurrentUid;
+  window.dynastyWipeCache = function() { setCurrentUid(null); };
 
   // ── Mark the app as logged-in (piggy-backing on the existing PIN flag) ─────
   function markLoggedIn(session) {
@@ -68,10 +133,12 @@
     if (session?.user?.email) {
       sessionStorage.setItem(EMAIL_KEY, session.user.email);
     }
-    // FIRST: claim/refresh ownership of the local cache (wipes if a different
-    // user previously had it). MUST happen before any data module's
-    // syncFromSupabase reads localStorage, so we're synchronous here.
-    if (session?.user?.id) ensureCacheOwnership(session.user.id);
+    // FIRST: claim/refresh cache ownership for this user. setCurrentUid
+    // wipes prior uid's namespaced cache if there's a switch, so subsequent
+    // data-module reads see only this user's data (or empty, until cloud
+    // sync repopulates). MUST happen before any data module reads the cache,
+    // hence the synchronous call here.
+    if (session?.user?.id) setCurrentUid(session.user.id);
 
     const loginScreen = $('loginScreen');
     const dashboard   = $('dashboardRoot');
@@ -101,9 +168,11 @@
   }
 
   function markLoggedOut() {
-    // Clear our own keys + the shared PIN keys. Reload so all in-memory
-    // module state (charts, jobs cache, etc.) is rebuilt cleanly against
-    // the login screen.
+    // Privacy-critical: wipe ALL per-user business cache before reload.
+    // Without this the next person on this browser (PIN unlock, new login,
+    // or someone who never logs in but knows the URL) would see whatever
+    // was cached locally.
+    setCurrentUid(null);   // wipes namespaced + base business keys + sessionStorage uid
     sessionStorage.removeItem(AUTH_KEY);
     sessionStorage.removeItem(MODE_KEY);
     sessionStorage.removeItem(EMAIL_KEY);
@@ -115,9 +184,19 @@
   (async function detectExistingSession() {
     try {
       const { data: { session } } = await window.sb.auth.getSession();
-      if (session) markLoggedIn(session);
+      if (session) {
+        markLoggedIn(session);
+      } else {
+        // No Supabase session — DEFENSIVE wipe. Covers the bug where a
+        // browser with stale cache (and no current auth) was showing the
+        // previous owner's data. Cache stays empty until a real Supabase
+        // session is established.
+        setCurrentUid(null);
+      }
     } catch (err) {
       console.warn('[auth] getSession failed:', err);
+      // Fail closed — treat as no-session so we don't leak cached data.
+      setCurrentUid(null);
     }
   })();
 
