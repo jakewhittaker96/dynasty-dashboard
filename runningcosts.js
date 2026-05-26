@@ -67,26 +67,117 @@
   // ── Persistence ───────────────────────────────────────────────────────────
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
+  // Shallow-merge a parsed blob with the defaults so new fields added later
+  // don't break older saved data. Reused by load() AND the Supabase sync path
+  // so both sources go through the same shape-cleaning pipeline.
+  function applyDefaults(parsed) {
+    const base = clone(DEFAULTS);
+    if (!parsed || typeof parsed !== 'object') return base;
+    if (parsed.workingYear)              base.workingYear = { ...base.workingYear, ...parsed.workingYear };
+    if (Array.isArray(parsed.team))      base.team        = parsed.team;
+    if (Array.isArray(parsed.fixedCosts)) base.fixedCosts = parsed.fixedCosts;
+    if (parsed.hoursPerDay)              base.hoursPerDay     = +parsed.hoursPerDay || 8;
+    if (parsed.marginTargetPct != null)  base.marginTargetPct = +parsed.marginTargetPct;
+    return base;
+  }
+
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
       if (!raw) return clone(DEFAULTS);
-      const parsed = JSON.parse(raw);
-      // Shallow-merge defaults so new fields added later don't break old data.
-      const base = clone(DEFAULTS);
-      if (parsed.workingYear)     base.workingYear = { ...base.workingYear, ...parsed.workingYear };
-      if (Array.isArray(parsed.team))       base.team       = parsed.team;
-      if (Array.isArray(parsed.fixedCosts)) base.fixedCosts = parsed.fixedCosts;
-      if (parsed.hoursPerDay)     base.hoursPerDay     = +parsed.hoursPerDay || 8;
-      if (parsed.marginTargetPct != null) base.marginTargetPct = +parsed.marginTargetPct;
-      return base;
+      return applyDefaults(JSON.parse(raw));
     } catch (_) { return clone(DEFAULTS); }
   }
+
+  // ── Save: localStorage cache (sync, instant) + debounced cloud push ───────
+  // localStorage stays as the cache so synchronous reads from
+  // window.RunningCosts.getDerived() (called by smartquote.js) always see the
+  // latest data. The cloud push is debounced so a flurry of typing only
+  // triggers ONE upsert at the end.
+  let cloudSaveTimer = null;
+  let userHasInteracted = false;
   function save() {
+    userHasInteracted = true;
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {}
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = setTimeout(() => { pushToSupabase().catch(() => {}); }, 600);
   }
   function isSavedSetup() {
     try { return !!localStorage.getItem(KEY); } catch (_) { return false; }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SUPABASE PER-USER STORAGE (CHUNK 3a — Running Costs only)
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Strategy: localStorage stays as instant cache. Supabase is the source of
+  // truth for sync across devices. Magic-link users get their data; PIN-only
+  // users (no Supabase session) silently fall back to localStorage as before.
+
+  let cachedUserId = null;
+
+  async function currentUserId() {
+    if (cachedUserId) return cachedUserId;
+    if (!window.sb) return null;
+    try {
+      const { data: { session } } = await window.sb.auth.getSession();
+      cachedUserId = session?.user?.id || null;
+      return cachedUserId;
+    } catch (_) { return null; }
+  }
+
+  async function fetchFromSupabase() {
+    if (!window.sb) return null;
+    const userId = await currentUserId();
+    if (!userId) return null;
+    try {
+      const { data, error } = await window.sb
+        .from('running_costs')
+        .select('data')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (error) { console.warn('[runningcosts] cloud load:', error.message); return null; }
+      return (data && data.data) || null;
+    } catch (err) {
+      console.warn('[runningcosts] cloud load threw:', err?.message || err);
+      return null;
+    }
+  }
+
+  async function pushToSupabase() {
+    if (!window.sb || !state) return false;
+    const userId = await currentUserId();
+    if (!userId) return false;
+    try {
+      const { error } = await window.sb
+        .from('running_costs')
+        .upsert({ user_id: userId, data: state }, { onConflict: 'user_id' });
+      if (error) { console.warn('[runningcosts] cloud save:', error.message); return false; }
+      return true;
+    } catch (err) {
+      console.warn('[runningcosts] cloud save threw:', err?.message || err);
+      return false;
+    }
+  }
+
+  // Reconcile: cloud wins if it has data and the user hasn't typed yet.
+  // Else if cloud is empty and local has data → migrate local up.
+  async function syncFromSupabase() {
+    if (!window.sb) return;
+    const cloudData = await fetchFromSupabase();
+    if (cloudData) {
+      // Race protection: if the user has started editing while we were
+      // fetching, their in-flight edit is queued for cloud-push by save() —
+      // don't overwrite it.
+      if (userHasInteracted) return;
+      state = applyDefaults(cloudData);
+      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {}
+      if (rendered) { mountView(); refreshAll(); }
+    } else if (isSavedSetup()) {
+      // Cloud empty + local has data → one-shot migration. The upsert in
+      // pushToSupabase creates the row first time.
+      state = state || load();
+      pushToSupabase().catch(() => {});
+    }
   }
 
   // ── Formatting + small utils ──────────────────────────────────────────────
@@ -141,7 +232,14 @@
 
   // ── Public API (consumed by app.js + smartquote.js) ───────────────────────
   window.RunningCosts = {
-    render() { state = load(); mountView(); refreshAll(); },
+    render() {
+      // Instant: show whatever localStorage has so the screen is never blank.
+      state = load();
+      mountView();
+      refreshAll();
+      // Async: reconcile with cloud. Cloud wins unless user has typed.
+      syncFromSupabase().catch(() => {});
+    },
     // Always returns computed values (from saved data if present, else from
     // the placeholder defaults). Smart Quote always uses these for accurate
     // numbers; it uses isSetUp() separately to decide whether to show the
@@ -541,5 +639,30 @@
   function setText(id, v) {
     const el = document.getElementById(id);
     if (el) el.textContent = v;
+  }
+
+  // ── Auth-state hook + eager initial sync ─────────────────────────────────
+  // Two reasons to keep this OUTSIDE render():
+  //   1. A logged-in user landing on a fresh device should have their cloud
+  //      Running Costs pulled into the localStorage cache BEFORE they tap
+  //      Smart Quote — getDerived() reads localStorage synchronously, so the
+  //      cache must already be warm.
+  //   2. On sign-out, invalidate the cached user-id so the next sign-in
+  //      resolves fresh.
+  if (window.sb && typeof window.sb.auth?.onAuthStateChange === 'function') {
+    window.sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        cachedUserId = null;
+        userHasInteracted = false;
+        return;
+      }
+      if (session?.user?.id) {
+        cachedUserId = session.user.id;
+        syncFromSupabase().catch(() => {});
+      }
+    });
+    // Catch the "session already restored from localStorage at script load"
+    // case — onAuthStateChange may have already fired before we subscribed.
+    syncFromSupabase().catch(() => {});
   }
 })();
