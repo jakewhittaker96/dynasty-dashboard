@@ -175,6 +175,17 @@
     } else if (isSavedSetup()) {
       // Cloud empty + local has data → one-shot migration. The upsert in
       // pushToSupabase creates the row first time.
+      //
+      // ── Ownership guard (added after the shared-browser bleed bug) ───────
+      // localStorage is per-browser. Only migrate if the cache is explicitly
+      // stamped as belonging to THIS user — otherwise the data is from a
+      // different account that previously used this browser, and migrating
+      // it would copy their data under our user_id.
+      const userId = await currentUserId();
+      let owner = null;
+      try { owner = localStorage.getItem('dynastyDataOwner'); } catch (_) {}
+      if (owner !== userId) return;
+
       state = state || load();
       pushToSupabase().catch(() => {});
     }

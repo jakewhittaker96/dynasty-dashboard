@@ -229,7 +229,15 @@
         recalcAll();
       }
     } else {
-      // Cloud empty: migrate local up if anything saved.
+      // Cloud empty: migrate local up if anything saved AND the cache is
+      // explicitly stamped as belonging to THIS user. Without the ownership
+      // guard, a fresh user logging in on a browser with the previous user's
+      // cache would upload that data under their own account.
+      const userId = await currentUserId();
+      let owner = null;
+      try { owner = localStorage.getItem('dynastyDataOwner'); } catch (_) {}
+      if (owner !== userId) return;
+
       const hasLocal = !!localStorage.getItem(RATES_KEY) || !!localStorage.getItem(TEAM_KEY);
       if (hasLocal) pushRatesToCloud().catch(() => {});
     }
@@ -260,6 +268,13 @@
     if (logMigrated || !window.sb) return;
     const userId = await currentUserId();
     if (!userId) return;
+    // Ownership guard — only migrate the local log if it's stamped as
+    // belonging to THIS user. Without this, a shared-browser user-switch
+    // would copy the previous account's quote history under the new account.
+    let owner = null;
+    try { owner = localStorage.getItem('dynastyDataOwner'); } catch (_) {}
+    if (owner !== userId) { logMigrated = true; return; }
+
     let localLog;
     try {
       const raw = localStorage.getItem(LOG_KEY);

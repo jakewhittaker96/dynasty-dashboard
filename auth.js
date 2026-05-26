@@ -28,6 +28,39 @@
   // parses; we re-fetch them when needed.
   const $ = (id) => document.getElementById(id);
 
+  // ── localStorage cache-owner stamp (prevents data bleed across accounts) ─
+  // Background: localStorage is per-BROWSER, not per-user. Without this stamp,
+  // if User A is logged in on this Mac and User B later logs in on the same
+  // Mac, B's "migrate-on-first-load" path would adopt A's cached data and
+  // upload it under B's account. To stop that, every login stamps
+  // localStorage with the current user's id; on user-switch we wipe the
+  // Supabase-synced cache so B starts fresh from the cloud.
+  //
+  // RLS in Postgres is untouched — this is purely about the client-side cache.
+  const DATA_OWNER_KEY = 'dynastyDataOwner';
+  const CACHE_KEYS = [
+    'dynastyRunningCosts',     // Chunk 3a — Running Costs
+    'dynastySmartQuoteRates',  // Chunk 3b — Smart Quote rates sheet
+    'dynastyCrewRates',        // Chunk 3b — Crew makeup
+    'dynastyQuoteLog',         // Chunk 3b — Quote log (append-only)
+  ];
+
+  function ensureCacheOwnership(userId) {
+    if (!userId) return;
+    try {
+      const owner = localStorage.getItem(DATA_OWNER_KEY);
+      if (owner !== userId) {
+        // Owner mismatch OR no stamp set yet → wipe the per-user cache so it
+        // can't bleed into the new user's session.
+        CACHE_KEYS.forEach(k => {
+          try { localStorage.removeItem(k); } catch (_) {}
+        });
+        if (owner) console.info('[auth] cache owner changed — wiped per-user cache');
+      }
+      localStorage.setItem(DATA_OWNER_KEY, userId);
+    } catch (_) { /* localStorage disabled — nothing to do */ }
+  }
+
   // ── Mark the app as logged-in (piggy-backing on the existing PIN flag) ─────
   function markLoggedIn(session) {
     sessionStorage.setItem(AUTH_KEY, '1');
@@ -35,6 +68,11 @@
     if (session?.user?.email) {
       sessionStorage.setItem(EMAIL_KEY, session.user.email);
     }
+    // FIRST: claim/refresh ownership of the local cache (wipes if a different
+    // user previously had it). MUST happen before any data module's
+    // syncFromSupabase reads localStorage, so we're synchronous here.
+    if (session?.user?.id) ensureCacheOwnership(session.user.id);
+
     const loginScreen = $('loginScreen');
     const dashboard   = $('dashboardRoot');
     if (loginScreen) loginScreen.style.display = 'none';
