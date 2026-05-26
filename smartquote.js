@@ -76,6 +76,26 @@
   const DEFAULT_QTYS = [0, 0, 0];
 
   // ── Persistence helpers ───────────────────────────────────────────────────
+  // Strategy mirrors runningcosts.js (Chunk 3a): localStorage stays as instant
+  // cache; Supabase is source of truth across devices when the user is logged
+  // in via magic link. PIN-only users (no Supabase session) silently get the
+  // localStorage-only behaviour from before.
+
+  let cachedUserId        = null;
+  let userRatesInteracted = false;
+  let cloudRatesTimer     = null;
+  let logMigrated         = false;
+
+  async function currentUserId() {
+    if (cachedUserId) return cachedUserId;
+    if (!window.sb) return null;
+    try {
+      const { data: { session } } = await window.sb.auth.getSession();
+      cachedUserId = session?.user?.id || null;
+      return cachedUserId;
+    } catch (_) { return null; }
+  }
+
   function loadRates() {
     try {
       const raw = localStorage.getItem(RATES_KEY);
@@ -84,7 +104,9 @@
     } catch (_) { return { ...DEFAULT_RATES }; }
   }
   function saveRates(r) {
+    userRatesInteracted = true;
     try { localStorage.setItem(RATES_KEY, JSON.stringify(r)); } catch (_) {}
+    scheduleCloudRatesPush();
   }
   function loadTeam() {
     try {
@@ -103,9 +125,11 @@
     return DEFAULT_TEAM.map((m, i) => ({ id: `tm-${i}`, name: m.name, cost: m.cost }));
   }
   function saveTeam(t) {
+    userRatesInteracted = true;
     try {
       localStorage.setItem(TEAM_KEY, JSON.stringify(t.map(m => ({ id: m.id, name: m.name, cost: m.cost }))));
     } catch (_) {}
+    scheduleCloudRatesPush();
   }
   function loadDefaultMarkup() {
     const v = parseFloat(localStorage.getItem(MARKUP_KEY));
@@ -115,13 +139,156 @@
     try { localStorage.setItem(MARKUP_KEY, String(v)); } catch (_) {}
   }
   function logQuote(record) {
+    const augmented = { timestamp: new Date().toISOString(), ...record };
     try {
       const raw = localStorage.getItem(LOG_KEY);
       const arr = raw ? JSON.parse(raw) : [];
-      arr.push({ timestamp: new Date().toISOString(), ...record });
+      arr.push(augmented);
       const trimmed = arr.length > 500 ? arr.slice(-500) : arr;
       localStorage.setItem(LOG_KEY, JSON.stringify(trimmed));
     } catch (_) {}
+    // Fire-and-forget cloud append — never block quote generation.
+    pushQuoteRow(augmented).catch(() => {});
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SUPABASE CLOUD SYNC (CHUNK 3b — quote_rates + quotes log)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  // Debounced cloud push for rates/team: rapid edits coalesce into one upsert
+  // with the final state.
+  function scheduleCloudRatesPush() {
+    clearTimeout(cloudRatesTimer);
+    cloudRatesTimer = setTimeout(() => { pushRatesToCloud().catch(() => {}); }, 600);
+  }
+
+  async function fetchRatesFromCloud() {
+    if (!window.sb) return null;
+    const userId = await currentUserId();
+    if (!userId) return null;
+    try {
+      const { data, error } = await window.sb
+        .from('quote_rates')
+        .select('rates, crew')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (error) { console.warn('[smartquote] rates cloud load:', error.message); return null; }
+      return data || null;
+    } catch (err) {
+      console.warn('[smartquote] rates cloud load threw:', err?.message || err);
+      return null;
+    }
+  }
+
+  async function pushRatesToCloud() {
+    if (!window.sb) return false;
+    const userId = await currentUserId();
+    if (!userId) return false;
+    try {
+      const crewPayload = team.map(m => ({ id: m.id, name: m.name, cost: m.cost }));
+      const { error } = await window.sb
+        .from('quote_rates')
+        .upsert({ user_id: userId, rates: rates, crew: crewPayload }, { onConflict: 'user_id' });
+      if (error) { console.warn('[smartquote] rates cloud save:', error.message); return false; }
+      return true;
+    } catch (err) {
+      console.warn('[smartquote] rates cloud save threw:', err?.message || err);
+      return false;
+    }
+  }
+
+  // Reconcile rates+crew with cloud. Cloud wins if it has data and the user
+  // hasn't typed yet. Else migrate local up.
+  async function syncRatesFromCloud() {
+    if (!window.sb) return;
+    const cloud = await fetchRatesFromCloud();
+    const hasCloud = cloud && (cloud.rates || (Array.isArray(cloud.crew) && cloud.crew.length > 0));
+
+    if (hasCloud) {
+      if (userRatesInteracted) return;  // race protection — user's in-flight save will push instead
+      if (cloud.rates && typeof cloud.rates === 'object') {
+        rates = { ...DEFAULT_RATES, ...cloud.rates };
+        try { localStorage.setItem(RATES_KEY, JSON.stringify(rates)); } catch (_) {}
+      }
+      if (Array.isArray(cloud.crew) && cloud.crew.length > 0) {
+        team = cloud.crew.map((m, i) => ({
+          id:   m.id || `tm-${i}-${Date.now()}`,
+          name: String(m.name || 'Member'),
+          cost: Math.max(0, parseFloat(m.cost) || 0),
+        }));
+        teamQtys = {};
+        team.forEach((m, i) => { teamQtys[m.id] = DEFAULT_QTYS[i] ?? 0; });
+        try {
+          localStorage.setItem(TEAM_KEY, JSON.stringify(team.map(m => ({ id: m.id, name: m.name, cost: m.cost }))));
+        } catch (_) {}
+      }
+      // If modal is open, re-hydrate inputs + team rows to reflect cloud data.
+      if (overlay && overlay.classList.contains('is-open')) {
+        hydrateRates();
+        renderTeam();
+        recalcAll();
+      }
+    } else {
+      // Cloud empty: migrate local up if anything saved.
+      const hasLocal = !!localStorage.getItem(RATES_KEY) || !!localStorage.getItem(TEAM_KEY);
+      if (hasLocal) pushRatesToCloud().catch(() => {});
+    }
+  }
+
+  // ── Quote log: append one row to the cloud per quote generated ───────────
+  async function pushQuoteRow(record) {
+    if (!window.sb) return;
+    const userId = await currentUserId();
+    if (!userId) return;
+    try {
+      const { error } = await window.sb.from('quotes').insert({
+        user_id:    userId,
+        created_at: record.timestamp || new Date().toISOString(),
+        method:     record.method     || 'unknown',
+        quote_data: record,
+      });
+      if (error) console.warn('[smartquote] quote insert:', error.message);
+    } catch (err) {
+      console.warn('[smartquote] quote insert threw:', err?.message || err);
+    }
+  }
+
+  // One-shot migration: if the cloud quotes table is empty for this user
+  // AND localStorage has historic quotes, bulk-insert them. The cloud-count
+  // gate naturally prevents re-migration on subsequent loads.
+  async function migrateLogIfNeeded() {
+    if (logMigrated || !window.sb) return;
+    const userId = await currentUserId();
+    if (!userId) return;
+    let localLog;
+    try {
+      const raw = localStorage.getItem(LOG_KEY);
+      localLog = raw ? JSON.parse(raw) : [];
+    } catch (_) { localLog = []; }
+    if (!Array.isArray(localLog) || localLog.length === 0) {
+      logMigrated = true;  // nothing to migrate, never try again this session
+      return;
+    }
+    try {
+      const { count, error: countErr } = await window.sb
+        .from('quotes')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', userId);
+      if (countErr) { console.warn('[smartquote] log count check:', countErr.message); return; }
+      if ((count || 0) > 0) { logMigrated = true; return; }   // cloud already has data — skip
+      const rows = localLog.map(rec => ({
+        user_id:    userId,
+        created_at: rec.timestamp || new Date().toISOString(),
+        method:     rec.method    || 'unknown',
+        quote_data: rec,
+      }));
+      const { error: insertErr } = await window.sb.from('quotes').insert(rows);
+      if (insertErr) { console.warn('[smartquote] log migration:', insertErr.message); return; }
+      logMigrated = true;
+      console.info(`[smartquote] migrated ${rows.length} historic quote(s) to cloud.`);
+    } catch (err) {
+      console.warn('[smartquote] log migration threw:', err?.message || err);
+    }
   }
 
   let rates         = loadRates();
@@ -246,6 +413,9 @@
     // set fresh by handoffToPdf() if the user proceeds to Step 2.
     window.__smartQuoteOverride = null;
     rates = loadRates();
+    team  = loadTeam();   // refresh from cache in case the cloud sync updated it
+    teamQtys = {};
+    team.forEach((m, i) => { teamQtys[m.id] = DEFAULT_QTYS[i] ?? 0; });
     applyRunningCostsDefaults();   // Running Costs wins
     lastMarkup = loadDefaultMarkup();
     hydrateRates();
@@ -254,6 +424,9 @@
     recalcAll();
     overlay.classList.add('is-open');
     setTimeout(() => document.getElementById('sqBrickQty')?.focus(), 80);
+    // Async: reconcile with cloud. Cloud wins unless the user has already
+    // started editing (userRatesInteracted flag).
+    syncRatesFromCloud().catch(() => {});
   }
   function closeModal() { overlay.classList.remove('is-open'); }
   openBtn.addEventListener('click', openModal);
@@ -949,4 +1122,27 @@
   hydrateRates();
   renderTeam();
   recalcAll();
+
+  // ── Auth-state hook: eager cloud sync + one-shot log migration ────────────
+  // Mirrors runningcosts.js. Keeps the localStorage cache warm so when the
+  // user opens Smart Quote the rates+crew are already current.
+  if (window.sb && typeof window.sb.auth?.onAuthStateChange === 'function') {
+    window.sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        cachedUserId = null;
+        userRatesInteracted = false;
+        logMigrated = false;
+        return;
+      }
+      if (session?.user?.id) {
+        cachedUserId = session.user.id;
+        syncRatesFromCloud().catch(() => {});
+        migrateLogIfNeeded().catch(() => {});
+      }
+    });
+    // Catch the "session already restored at script load" case — onAuthStateChange
+    // may have fired before we subscribed.
+    syncRatesFromCloud().catch(() => {});
+    migrateLogIfNeeded().catch(() => {});
+  }
 })();
