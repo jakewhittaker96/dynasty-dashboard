@@ -9,6 +9,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <!-- Supabase JS client (loaded before our auth scripts so window.supabase is ready) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-client.js"></script>
+  <script src="auth.js"></script>
 </head>
 <body>
 
@@ -56,12 +60,24 @@
 
       <!-- Mode toggle -->
       <div class="login-mode-toggle">
-        <button class="login-mode-btn login-mode-btn--active" id="btnLoginOwner">Owner Login</button>
+        <button class="login-mode-btn login-mode-btn--active" id="btnLoginMagic">Magic Link</button>
+        <button class="login-mode-btn" id="btnLoginOwner">Owner PIN</button>
         <button class="login-mode-btn" id="btnLoginClient">Client Portal</button>
       </div>
 
-      <!-- Owner PIN form -->
-      <div id="ownerLoginForm" class="login-form">
+      <!-- Magic-link form (Supabase, default) -->
+      <div id="magicLoginForm" class="login-form">
+        <label class="login-label" for="magicLinkEmail">Email address</label>
+        <input id="magicLinkEmail" class="login-pin" type="email"
+               placeholder="you@example.com" autocomplete="email"
+               style="font-size:0.95rem;letter-spacing:0" />
+        <button id="magicLinkBtn" class="login-btn">Send me a login link</button>
+        <p id="magicLinkMsg" class="login-msg" hidden></p>
+        <p class="login-helper">We&rsquo;ll email you a one-tap login link. No password to remember.</p>
+      </div>
+
+      <!-- Owner PIN form (fallback) -->
+      <div id="ownerLoginForm" class="login-form" style="display:none">
         <label class="login-label" for="pinInput">Enter PIN</label>
         <input id="pinInput" class="login-pin" type="password" inputmode="numeric"
                maxlength="4" placeholder="••••" autocomplete="off" />

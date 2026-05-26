@@ -61,20 +61,24 @@ function applyClientUI(client) {
   const clientLoginError    = document.getElementById('clientLoginError');
 
   // Mode toggle
+  const btnLoginMagic   = document.getElementById('btnLoginMagic');
   const btnLoginOwner   = document.getElementById('btnLoginOwner');
   const btnLoginClient  = document.getElementById('btnLoginClient');
+  const magicLoginForm  = document.getElementById('magicLoginForm');
   const ownerLoginForm  = document.getElementById('ownerLoginForm');
   const clientLoginForm = document.getElementById('clientLoginForm');
 
   function setLoginMode(mode) {
-    const isClient = mode === 'client';
-    if (ownerLoginForm)  ownerLoginForm.style.display  = isClient ? 'none' : '';
-    if (clientLoginForm) clientLoginForm.style.display = isClient ? '' : 'none';
-    btnLoginOwner?.classList.toggle('login-mode-btn--active',  !isClient);
-    btnLoginClient?.classList.toggle('login-mode-btn--active',  isClient);
+    if (magicLoginForm)  magicLoginForm.style.display  = mode === 'magic'  ? '' : 'none';
+    if (ownerLoginForm)  ownerLoginForm.style.display  = mode === 'owner'  ? '' : 'none';
+    if (clientLoginForm) clientLoginForm.style.display = mode === 'client' ? '' : 'none';
+    btnLoginMagic?.classList.toggle('login-mode-btn--active',  mode === 'magic');
+    btnLoginOwner?.classList.toggle('login-mode-btn--active',  mode === 'owner');
+    btnLoginClient?.classList.toggle('login-mode-btn--active', mode === 'client');
   }
   window.setLoginMode = setLoginMode;
 
+  btnLoginMagic?.addEventListener('click',  () => setLoginMode('magic'));
   btnLoginOwner?.addEventListener('click',  () => setLoginMode('owner'));
   btnLoginClient?.addEventListener('click', () => setLoginMode('client'));
 
@@ -2185,13 +2189,20 @@ setInterval(loadSheet, 5 * 60 * 1000);
   const logoutBtn = document.getElementById('btnLogout');
   if (logoutBtn) {
     logoutBtn.addEventListener('click', () => {
-      sessionStorage.clear();
       closeSettings();
+      // If signed in via Supabase magic link, sign out there too — this calls
+      // signOut(), clears sessionStorage, and reloads the page so all in-memory
+      // module state rebuilds cleanly against the login screen.
+      if (typeof window.dynastySignOut === 'function') {
+        window.dynastySignOut();
+        return;
+      }
+      // Fallback for the PIN-only flow (Supabase library not loaded).
+      sessionStorage.clear();
       const dashboard = document.getElementById('dashboardRoot');
       const loginScreen = document.getElementById('loginScreen');
       if (dashboard)   dashboard.hidden = true;
       if (loginScreen) loginScreen.style.display = '';
-      // Reset pin input
       const pinInput = document.getElementById('pinInput');
       if (pinInput) { pinInput.value = ''; setTimeout(() => pinInput.focus(), 50); }
     });
