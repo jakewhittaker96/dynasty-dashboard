@@ -235,7 +235,7 @@ let chartProgress     = null;
 let chartCrew         = null;
 let chartWeeklyTrend  = null;
 let currentBySite = null; // Map<siteName, rows[]>
-let activeTab     = '__money__';
+let activeTab     = '__running__';
 let jobsLoaded       = false;
 let activeJobsData   = [];        // active jobs, sorted — source of truth for filtering
 let jobsStatusFilter = '__all__'; // current status pill selection
@@ -638,8 +638,14 @@ function groupBySite(rows) {
 function buildTabs(bySite) {
   dom.tabBar.innerHTML = '';
   const portal = isPortal();
+  const builder = isBuilder();
 
-  const makeTab = (key, label, count) => {
+  // Which tabs live in the "More ▾" overflow menu (vs visible primary nav).
+  // Relocated tabs stay fully functional — clicking them in the dropdown
+  // calls the same switchTab() as before.
+  const MORE_TAB_KEYS = new Set(['__all__', '__risk__', '__subbies__', '__safety__', '__schedule__']);
+
+  const makeTab = (key, label, count, parent) => {
     const btn = document.createElement('button');
     btn.className = 'tab' + (key === activeTab ? ' tab--active' : '');
     btn.dataset.site = key;
@@ -647,24 +653,58 @@ function buildTabs(bySite) {
       (count != null ? `<span class="tab-count">${count}</span>` : '') +
       `<span class="tab-badge" id="badge-${key}" hidden></span>`;
     btn.addEventListener('click', () => switchTab(key));
-    dom.tabBar.appendChild(btn);
+    (parent || dom.tabBar).appendChild(btn);
+    return btn;
   };
 
-  const builder = isBuilder();
+  if (portal || builder) {
+    // Restricted modes: only "All Jobs" is allowed.
+    makeTab('__all__', 'All Jobs', null);
+  } else {
+    // ── PRIMARY tabs (visible) — in declutter order ──────────────────────
+    makeTab('__running__',  'Running Costs', null);
+    makeTab('__pipeline__', 'Pipeline',      null);
+    makeTab('__jobs__',     'Jobs',          null);
+    makeTab('__finance__',  'Finance',       null);
+    makeTab('__money__',    'Money',         null);
 
-  if (!portal && !builder) {
-    makeTab('__money__', 'Money', null);
-    makeTab('__running__', 'Running Costs', null);
-  }
-  makeTab('__all__', 'All Jobs', null);
-  if (!portal && !builder) {
-    makeTab('__jobs__',     'Jobs',     null);
-    makeTab('__pipeline__', 'Pipeline', null);
-    makeTab('__finance__',  'Finance',  null);
-    makeTab('__risk__',     'Risk Report', null);
-    makeTab('__subbies__',  'Subbies',  null);
-    makeTab('__safety__',   'Safety',   null);
-    makeTab('__schedule__', 'Schedule', null);
+    // ── MORE ▾ overflow menu ─────────────────────────────────────────────
+    const moreWrap = document.createElement('div');
+    moreWrap.className = 'tab-more-wrap';
+    const moreBtn = document.createElement('button');
+    moreBtn.className = 'tab tab-more-btn';
+    if (MORE_TAB_KEYS.has(activeTab)) moreBtn.classList.add('tab--active');
+    moreBtn.type = 'button';
+    moreBtn.setAttribute('aria-haspopup', 'true');
+    moreBtn.setAttribute('aria-expanded', 'false');
+    moreBtn.innerHTML = 'More <span class="tab-more-caret" aria-hidden="true">▾</span>';
+    const menu = document.createElement('div');
+    menu.className = 'tab-more-menu';
+    menu.hidden = true;
+    moreWrap.appendChild(moreBtn);
+    moreWrap.appendChild(menu);
+    dom.tabBar.appendChild(moreWrap);
+
+    const moreEntries = [
+      ['__all__',      'All Jobs'],
+      ['__risk__',     'Risk Report'],
+      ['__subbies__',  'Subbies'],
+      ['__safety__',   'Safety'],
+      ['__schedule__', 'Schedule'],
+    ];
+    moreEntries.forEach(([key, label]) => {
+      const item = makeTab(key, label, null, menu);
+      item.classList.add('tab-more-item');
+      item.addEventListener('click', closeMoreMenu);   // close dropdown after pick
+    });
+
+    function openMoreMenu()  { menu.hidden = false; moreBtn.setAttribute('aria-expanded', 'true');  document.addEventListener('click', onDocClick); }
+    function closeMoreMenu() { menu.hidden = true;  moreBtn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', onDocClick); }
+    function onDocClick(e)   { if (!moreWrap.contains(e.target)) closeMoreMenu(); }
+    moreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      menu.hidden ? openMoreMenu() : closeMoreMenu();
+    });
   }
 
   // Hide biz toggle in portal/builder mode
@@ -719,6 +759,12 @@ function switchTab(siteKey) {
   document.querySelectorAll('.tab').forEach(t => {
     t.classList.toggle('tab--active', t.dataset.site === siteKey);
   });
+  // Highlight the "More ▾" button when one of its overflow tabs is active.
+  const moreBtn = document.querySelector('.tab-more-btn');
+  if (moreBtn) {
+    const inMore = ['__all__','__risk__','__subbies__','__safety__','__schedule__'].includes(siteKey);
+    moreBtn.classList.toggle('tab--active', inMore);
+  }
 
   const showOnly = id => {
     if (dom.viewMoney)        dom.viewMoney.hidden        = id !== 'money';

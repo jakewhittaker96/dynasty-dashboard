@@ -112,10 +112,35 @@ function calcJobsRevenue(jobs) {
   const fytd      = sumAmount(fytdJobs);
 
   // Projected = total invoiced YTD for the calendar / financial year.
-  // Recalculated on every render — not a pace extrapolation, just the running
-  // sum of W.O. + Completed jobs dated within the period.
+  // Kept for compatibility with any caller that still references projYTD/FYTD.
   const projYTD  = ytd;
   const projFYTD = fytd;
+
+  // ─── Annual run-rate (rolling 3-month avg × 12) ───────────────────────────
+  // Honest forward-looking projection from real invoiced data: sum the last 3
+  // FULL prior months of invoiced revenue, average, multiply by 12. If fewer
+  // than 3 months of invoicing history exist (new business), annualise from
+  // whatever months we have and surface the count so the label can say so.
+  const N_RUN_RATE_MONTHS = 3;
+  const monthBuckets = [];
+  for (let i = 1; i <= N_RUN_RATE_MONTHS; i++) {
+    const mStart = new Date(yr, mo - i,     1);
+    const mEnd   = new Date(yr, mo - i + 1, 1);
+    monthBuckets.push(sumAmount(invoicedJobs.filter(j => inRange(j, mStart, mEnd))));
+  }
+  // Earliest invoice in dataset → how many full prior months of history exist
+  const _invoiceDates = invoicedJobs.map(jobDate).filter(Boolean);
+  const _earliest = _invoiceDates.length
+    ? new Date(Math.min(..._invoiceDates.map(d => d.getTime())))
+    : null;
+  const _monthsBack = _earliest
+    ? Math.max(0, (yr - _earliest.getFullYear()) * 12 + (mo - _earliest.getMonth()))
+    : 0;
+  const runRateMonthsUsed = Math.max(1, Math.min(N_RUN_RATE_MONTHS, _monthsBack || N_RUN_RATE_MONTHS));
+  const _windowSum = monthBuckets.slice(0, runRateMonthsUsed).reduce((s, v) => s + v, 0);
+  const runRateAnnual = runRateMonthsUsed > 0
+    ? (_windowSum / runRateMonthsUsed) * 12
+    : 0;
 
   console.log('[Dynasty] calcJobsRevenue:',
     `invoiced jobs total=${invoicedJobs.length}`,
@@ -159,7 +184,8 @@ function calcJobsRevenue(jobs) {
 
   return { total, completed, quoted, outstanding, paid, unpaid,
            thisMonth, lastMonth, ytd, fytd,
-           projYTD, projFYTD, yrLabel, fyLabel, matRevenue, labRevenue };
+           projYTD, projFYTD, yrLabel, fyLabel, matRevenue, labRevenue,
+           runRateAnnual, runRateMonthsUsed };
 }
 
 // Shared card builder for revenue-style cards
@@ -205,11 +231,15 @@ function renderJobsTabContent() {
 // ─── Pipeline tab rendering ───────────────────────────────────────────────────
 function renderPipelineTabContent() {
   const bizJobs = filterByBiz(activeJobsData);
-  const { projYTD, projFYTD, yrLabel, fyLabel } = calcJobsRevenue(bizJobs);
+  const { ytd, yrLabel, runRateAnnual, runRateMonthsUsed } = calcJobsRevenue(bizJobs);
 
+  // Honest forward-looking run-rate from real invoiced data + actual YTD.
+  const rrLabel  = `Annual run-rate (last ${runRateMonthsUsed} month${runRateMonthsUsed === 1 ? '' : 's'} × 12)`;
+  const rrNote   = runRateMonthsUsed < 3 ? `limited history (${runRateMonthsUsed} mo)` : 'rolling 3-month avg × 12';
+  const ytdLabel = `${yrLabel} invoiced to date`;
   dom.pipelineProjected.innerHTML =
-    revenueCard(projYTD,  `${yrLabel} Projected`, 'jobs-revenue-value--projected', 'invoiced to date', 'jobs-revenue-card--projected') +
-    revenueCard(projFYTD, `${fyLabel} Projected`, 'jobs-revenue-value--projected', 'invoiced to date', 'jobs-revenue-card--projected');
+    revenueCard(runRateAnnual, rrLabel,  'jobs-revenue-value--projected', rrNote,          'jobs-revenue-card--projected') +
+    revenueCard(ytd,           ytdLabel, 'jobs-revenue-value--projected', 'actual invoiced', 'jobs-revenue-card--projected');
 
   renderJobsConversion(bizJobs, dom.pipelineConversion);
   renderJobsOverdue(bizJobs, dom.pipelineOverdue);
@@ -219,11 +249,14 @@ function renderPipelineTabContent() {
 // ─── Finance tab rendering ────────────────────────────────────────────────────
 function renderFinanceTabContent() {
   const bizJobs = filterByBiz(activeJobsData);
-  const { projYTD, projFYTD, yrLabel, fyLabel } = calcJobsRevenue(bizJobs);
+  const { ytd, yrLabel, runRateAnnual, runRateMonthsUsed } = calcJobsRevenue(bizJobs);
 
+  const rrLabel  = `Annual run-rate (last ${runRateMonthsUsed} month${runRateMonthsUsed === 1 ? '' : 's'} × 12)`;
+  const rrNote   = runRateMonthsUsed < 3 ? `limited history (${runRateMonthsUsed} mo)` : 'rolling 3-month avg × 12';
+  const ytdLabel = `${yrLabel} invoiced to date`;
   dom.financeProjected.innerHTML =
-    revenueCard(projYTD,  `${yrLabel} Projected`, 'jobs-revenue-value--projected', 'invoiced to date', 'jobs-revenue-card--projected') +
-    revenueCard(projFYTD, `${fyLabel} Projected`, 'jobs-revenue-value--projected', 'invoiced to date', 'jobs-revenue-card--projected');
+    revenueCard(runRateAnnual, rrLabel,  'jobs-revenue-value--projected', rrNote,          'jobs-revenue-card--projected') +
+    revenueCard(ytd,           ytdLabel, 'jobs-revenue-value--projected', 'actual invoiced', 'jobs-revenue-card--projected');
 
   renderRevenueChart(bizJobs);
   renderTopClients(bizJobs);
