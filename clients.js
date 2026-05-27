@@ -5,13 +5,47 @@
    Multi-client login system: CRUD, auth helpers, admin manager
    ═══════════════════════════════════════════════════════════════ */
 
-// ─── Storage helpers ─────────────────────────────────────────────────────────
+// ─── Storage helpers (per-user namespaced — see auth.js) ────────────────────
 const CLIENTS_KEY = 'dynastyClients';
 
-function loadClients() {
-  try { return JSON.parse(localStorage.getItem(CLIENTS_KEY) || '[]'); } catch { return []; }
+function _clientsNsKey() {
+  const uid = (typeof window.dynastyGetUid === 'function') ? window.dynastyGetUid() : null;
+  return uid ? `${CLIENTS_KEY}:${uid}` : null;
 }
-function saveClients(arr) { localStorage.setItem(CLIENTS_KEY, JSON.stringify(arr)); }
+
+function loadClients() {
+  const k = _clientsNsKey();
+  if (!k) return [];
+  try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch { return []; }
+}
+function saveClients(arr) {
+  const k = _clientsNsKey();
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(arr));
+}
+
+// Client portal lookup-helper: a CLIENT (not the owner) logs into the portal
+// using their email/password. They don't have a Supabase UID — only the owner
+// does. So this scans EVERY `dynastyClients:*` namespace to find a client
+// record matching the given UUID. Owner data never leaks to the client beyond
+// what's needed to render their portal view (their own job).
+function findClientByUuidAcrossNamespaces(uuid) {
+  if (!uuid) return null;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(CLIENTS_KEY + ':')) continue;
+      try {
+        const arr = JSON.parse(localStorage.getItem(k) || '[]');
+        if (!Array.isArray(arr)) continue;
+        const hit = arr.find(c => c && c.uuid === uuid);
+        if (hit) return hit;
+      } catch (_) {}
+    }
+  } catch (_) {}
+  return null;
+}
+window.findClientByUuidAcrossNamespaces = findClientByUuidAcrossNamespaces;
 
 function genUUID() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {

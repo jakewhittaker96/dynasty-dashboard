@@ -8,12 +8,22 @@
 const RATES_KEY         = 'dynasty-my-rates';
 const QUOTE_COUNTER_KEY = 'dynasty-quote-counter';
 
+// Per-user namespacing — see auth.js. Each user's saved rates and quote
+// counter live under `${base}:${uid}`. With no UID, reads return defaults
+// and writes are no-ops (PIN-only / logged-out users see nothing).
+function _nsKey(base) {
+  const uid = (typeof window.dynastyGetUid === 'function') ? window.dynastyGetUid() : null;
+  return uid ? `${base}:${uid}` : null;
+}
+
 // Site photo stored as base64 string between form open and PDF generation
 let _qgSitePhoto = null;
 
 function getNextQuoteRef() {
-  const n = (parseInt(localStorage.getItem(QUOTE_COUNTER_KEY) || '999', 10) || 999) + 1;
-  localStorage.setItem(QUOTE_COUNTER_KEY, String(n));
+  const k = _nsKey(QUOTE_COUNTER_KEY);
+  if (!k) return 'Q-' + String(1000).padStart(4, '0');   // no UID — return placeholder, don't persist
+  const n = (parseInt(localStorage.getItem(k) || '999', 10) || 999) + 1;
+  localStorage.setItem(k, String(n));
   return 'Q-' + String(n).padStart(4, '0');
 }
 const QG_DIM_MODE  = { mode: 'lh' }; // 'lh' or 'area'
@@ -74,9 +84,15 @@ function stripMarkdown(text) {
 
 // ── Saved rates helpers ───────────────────────────────────────────────────────
 function loadMyRates() {
-  try { return JSON.parse(localStorage.getItem(RATES_KEY) || '{}'); } catch { return {}; }
+  const k = _nsKey(RATES_KEY);
+  if (!k) return {};
+  try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; }
 }
-function saveMyRates(obj) { localStorage.setItem(RATES_KEY, JSON.stringify(obj)); }
+function saveMyRates(obj) {
+  const k = _nsKey(RATES_KEY);
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(obj));
+}
 
 // ── Brick counts per m² ───────────────────────────────────────────────────────
 function bricksPerM2(brickType) {

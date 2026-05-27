@@ -121,8 +121,12 @@ function applyClientUI(client) {
       const uuid = sessionStorage.getItem('dynasty-client-uuid');
       if (uuid) {
         try {
-          const clients = JSON.parse(localStorage.getItem('dynastyClients') || '[]');
-          const client  = clients.find(c => c.uuid === uuid);
+          // Client portal users don't have a Supabase UID — they're authed
+          // against the OWNER's client list via email/password. Scan every
+          // namespaced `dynastyClients:*` key for a matching uuid.
+          const client = (typeof window.findClientByUuidAcrossNamespaces === 'function')
+            ? window.findClientByUuidAcrossNamespaces(uuid)
+            : null;
           if (client && client.active) {
             applyClientConfig(client);
             applyClientUI(client);
@@ -246,10 +250,24 @@ let showOldWorkOrders  = true;    // show Work Orders older than 90 days in over
 const siteWeatherCache = new Map(); // siteName → { fetched, data, rain3day }
 const WEATHER_TTL      = 30 * 60 * 1000; // 30 min cache TTL
 
-function loadSubbies() {
-  try { return JSON.parse(localStorage.getItem('dynasty-subbies') || '[]'); } catch { return []; }
+// ─── Per-user namespacing helper (shared across this module) ─────────────────
+// See auth.js. With no UID, _ns returns null → loads return defaults, saves
+// are no-ops. Guarantees per-user data isolation on shared browsers.
+function _ns(base) {
+  const uid = (typeof window.dynastyGetUid === 'function') ? window.dynastyGetUid() : null;
+  return uid ? `${base}:${uid}` : null;
 }
-function saveSubbies(arr) { localStorage.setItem('dynasty-subbies', JSON.stringify(arr)); }
+
+function loadSubbies() {
+  const k = _ns('dynasty-subbies');
+  if (!k) return [];
+  try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch { return []; }
+}
+function saveSubbies(arr) {
+  const k = _ns('dynasty-subbies');
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(arr));
+}
 
 const DEFAULT_BRICK_PRICES = [
   { name: 'Standard Red Brick',     unit: '1000 bricks', price: 980,  updated: null },
@@ -259,24 +277,42 @@ const DEFAULT_BRICK_PRICES = [
   { name: 'Besser Block 390mm',     unit: '100 blocks',  price: 310,  updated: null },
 ];
 function loadChaseLog() {
-  try { return JSON.parse(localStorage.getItem('dynasty-chase-log') || '{}'); } catch { return {}; }
+  const k = _ns('dynasty-chase-log');
+  if (!k) return {};
+  try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; }
 }
-function saveChaseLog(obj) { localStorage.setItem('dynasty-chase-log', JSON.stringify(obj)); }
+function saveChaseLog(obj) {
+  const k = _ns('dynasty-chase-log');
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(obj));
+}
 
 function loadSafetyData() {
   const d = { talks: [], incidents: [] };
-  try { return JSON.parse(localStorage.getItem('dynasty-safety') || 'null') || d; } catch { return d; }
+  const k = _ns('dynasty-safety');
+  if (!k) return d;
+  try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch { return d; }
 }
-function saveSafetyData(obj) { localStorage.setItem('dynasty-safety', JSON.stringify(obj)); }
+function saveSafetyData(obj) {
+  const k = _ns('dynasty-safety');
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(obj));
+}
 
 function loadBrickPrices() {
+  const k = _ns('dynasty-brick-prices');
+  if (!k) return DEFAULT_BRICK_PRICES.map(p => ({...p}));
   try {
-    const saved = JSON.parse(localStorage.getItem('dynasty-brick-prices') || 'null');
+    const saved = JSON.parse(localStorage.getItem(k) || 'null');
     if (!saved || !Array.isArray(saved)) return DEFAULT_BRICK_PRICES.map(p => ({...p}));
     return saved;
   } catch { return DEFAULT_BRICK_PRICES.map(p => ({...p})); }
 }
-function saveBrickPrices(arr) { localStorage.setItem('dynasty-brick-prices', JSON.stringify(arr)); }
+function saveBrickPrices(arr) {
+  const k = _ns('dynasty-brick-prices');
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(arr));
+}
 
 // ─── Business filter ─────────────────────────────────────────────────────────
 const BIZ_KEY = 'dynasty-biz-filter';
@@ -830,31 +866,39 @@ function renderSiteAverages(rows) {
     </div>`;
 }
 
-// ─── Resolved problems — localStorage helpers ─────────────────────────────────
+// ─── Resolved problems — localStorage helpers (per-user namespaced) ───────────
 const RESOLVED_KEY = 'dynasty-resolved-problems';
 
 function loadResolved() {
-  try { return JSON.parse(localStorage.getItem(RESOLVED_KEY) || '[]'); }
+  const k = _ns(RESOLVED_KEY);
+  if (!k) return [];
+  try { return JSON.parse(localStorage.getItem(k) || '[]'); }
   catch { return []; }
 }
 
 function saveResolved(list) {
-  localStorage.setItem(RESOLVED_KEY, JSON.stringify(list));
+  const k = _ns(RESOLVED_KEY);
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(list));
 }
 
 // Unique key per problem: site + entry date (new date = new active problem)
 function alertKey(site, date) { return `${site}::${date}`; }
 
-// ─── Completed sites — localStorage helpers ───────────────────────────────────
+// ─── Completed sites — localStorage helpers (per-user namespaced) ─────────────
 const COMPLETED_SITES_KEY = 'dynasty-completed-sites';
 
 function loadCompletedSites() {
-  try { return JSON.parse(localStorage.getItem(COMPLETED_SITES_KEY) || '[]'); }
+  const k = _ns(COMPLETED_SITES_KEY);
+  if (!k) return [];
+  try { return JSON.parse(localStorage.getItem(k) || '[]'); }
   catch { return []; }
 }
 
 function saveCompletedSites(list) {
-  localStorage.setItem(COMPLETED_SITES_KEY, JSON.stringify(list));
+  const k = _ns(COMPLETED_SITES_KEY);
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(list));
 }
 
 // Update site card badges in-place without re-rendering charts
@@ -2213,13 +2257,19 @@ setInterval(loadSheet, 5 * 60 * 1000);
   }
 })();
 
-// ─── Business Profile ─────────────────────────────────────────────────────────
+// ─── Business Profile (per-user namespaced) ───────────────────────────────────
 const BP_KEY = 'dynasty-business-profile';
 
 function loadBusinessProfile() {
-  try { return JSON.parse(localStorage.getItem(BP_KEY) || '{}'); } catch { return {}; }
+  const k = _ns(BP_KEY);
+  if (!k) return {};
+  try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; }
 }
-function saveBusinessProfile(obj) { localStorage.setItem(BP_KEY, JSON.stringify(obj)); }
+function saveBusinessProfile(obj) {
+  const k = _ns(BP_KEY);
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(obj));
+}
 
 (function initBusinessProfile() {
   const saveBtn    = document.getElementById('btnSaveProfile');
@@ -2472,7 +2522,9 @@ const TRADE_DISPLAY_NAMES = {
 
 function applyTradeLabels() {
   try {
-    const bp        = JSON.parse(localStorage.getItem('dynasty-business-profile') || '{}');
+    // Routed through loadBusinessProfile so it picks up the per-user
+    // namespaced key (instead of the old non-namespaced raw read).
+    const bp        = (typeof loadBusinessProfile === 'function') ? loadBusinessProfile() : {};
     const tradeType = bp.tradeType || 'bricklayer';
     const isBrick   = tradeType === 'bricklayer' || tradeType === 'block_layer';
 

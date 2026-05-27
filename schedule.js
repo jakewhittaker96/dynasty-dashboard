@@ -4,11 +4,33 @@
 // SCHEDULE TAB — Weekly Calendar with SM8 integration
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// ── localStorage helpers ──────────────────────────────────────────────────────
-function loadSchedJobs()  { try { return JSON.parse(localStorage.getItem('dynasty-sched-jobs') || '[]'); } catch { return []; } }
-function saveSchedJobs(a) { localStorage.setItem('dynasty-sched-jobs', JSON.stringify(a)); }
-function loadSchedCrew()  { try { return JSON.parse(localStorage.getItem('dynasty-sched-crew') || '[]'); } catch { return []; } }
-function saveSchedCrew(a) { localStorage.setItem('dynasty-sched-crew', JSON.stringify(a)); }
+// ── Per-user namespaced localStorage helpers ─────────────────────────────────
+// See auth.js — namespacing prevents cross-user data exposure on shared
+// browsers. With no UID, reads return [] and writes are no-ops.
+function _schedNs(base) {
+  const uid = (typeof window.dynastyGetUid === 'function') ? window.dynastyGetUid() : null;
+  return uid ? `${base}:${uid}` : null;
+}
+function loadSchedJobs()  {
+  const k = _schedNs('dynasty-sched-jobs');
+  if (!k) return [];
+  try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch { return []; }
+}
+function saveSchedJobs(a) {
+  const k = _schedNs('dynasty-sched-jobs');
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(a));
+}
+function loadSchedCrew()  {
+  const k = _schedNs('dynasty-sched-crew');
+  if (!k) return [];
+  try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch { return []; }
+}
+function saveSchedCrew(a) {
+  const k = _schedNs('dynasty-sched-crew');
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(a));
+}
 
 // ── SM8 state for schedule tab ────────────────────────────────────────────────
 let schedSM8Loaded      = false;     // true once fetch attempted

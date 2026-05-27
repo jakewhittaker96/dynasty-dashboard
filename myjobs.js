@@ -9,6 +9,15 @@
 
   const STORAGE_KEY = 'dynastyJobs';
 
+  // Per-user namespacing — see auth.js. If no Supabase UID is set (no
+  // session), nsKey returns null → loadAll returns [], saveAll is a no-op.
+  // This ensures jobs cached by one user are never visible to another user
+  // on the same browser, and that logged-out sessions show no data.
+  function nsKey() {
+    const uid = (typeof window.dynastyGetUid === 'function') ? window.dynastyGetUid() : null;
+    return uid ? `${STORAGE_KEY}:${uid}` : null;
+  }
+
   const STATUSES = [
     'Quote Sent',
     'Deposit Received',
@@ -76,15 +85,19 @@
 
   // ─── Storage CRUD ──────────────────────────────────────────────────────────
   function loadAll() {
+    const k = nsKey();
+    if (!k) return [];
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(k);
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr : [];
     } catch { return []; }
   }
 
   function saveAll(jobs) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
+    const k = nsKey();
+    if (!k) return;
+    localStorage.setItem(k, JSON.stringify(jobs));
   }
 
   function get(id) {

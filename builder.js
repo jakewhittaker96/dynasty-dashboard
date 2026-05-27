@@ -279,11 +279,18 @@ function renderClientHealth(jobs) {
 
 const CASH_FLOW_WAGES_KEY = 'dynasty-weekly-wages';
 
+// Per-user namespacing — see auth.js.
+function _cfNsKey() {
+  const uid = (typeof window.dynastyGetUid === 'function') ? window.dynastyGetUid() : null;
+  return uid ? `${CASH_FLOW_WAGES_KEY}:${uid}` : null;
+}
+
 function renderCashFlowForecast(jobs) {
   const el = document.getElementById('financeCashFlow');
   if (!el) return;
 
-  const weeklyWages = parseFloat(localStorage.getItem(CASH_FLOW_WAGES_KEY) || '8000');
+  const _cfk = _cfNsKey();
+  const weeklyWages = _cfk ? parseFloat(localStorage.getItem(_cfk) || '8000') : 8000;
 
   const now    = Date.now();
   const MS     = 1000 * 60 * 60 * 24;
@@ -339,7 +346,8 @@ function renderCashFlowForecast(jobs) {
   document.getElementById('btnSaveWages')?.addEventListener('click', () => {
     const v = parseFloat(document.getElementById('cashFlowWages')?.value || '8000');
     if (!isNaN(v) && v >= 0) {
-      localStorage.setItem(CASH_FLOW_WAGES_KEY, String(v));
+      const _k = _cfNsKey();
+      if (_k) localStorage.setItem(_k, String(v));
       renderCashFlowForecast(jobs);
       showToast('Wages updated', 'success', 2000);
     }

@@ -7,18 +7,35 @@
 const XERO_STORAGE_KEY = 'xeroToken';
 const XERO_API_BASE    = '/api/xero';
 
+// ─── Per-user namespacing for the Xero OAuth token ───────────────────────────
+// PRIVACY-CRITICAL. xeroToken is a live OAuth credential that grants access
+// to the user's Xero tenant (accounting + invoice data). Two users on the
+// same browser must NEVER be able to read each other's token. With no UID
+// (no Supabase session), loadXeroToken returns null → Xero panel stays
+// hidden → no API calls fire under another user's credential.
+function _xeroNsKey() {
+  const uid = (typeof window.dynastyGetUid === 'function') ? window.dynastyGetUid() : null;
+  return uid ? `${XERO_STORAGE_KEY}:${uid}` : null;
+}
+
 // ─── Token management ─────────────────────────────────────────────────────────
 function loadXeroToken() {
-  try { return JSON.parse(localStorage.getItem(XERO_STORAGE_KEY) || 'null'); }
+  const k = _xeroNsKey();
+  if (!k) return null;
+  try { return JSON.parse(localStorage.getItem(k) || 'null'); }
   catch { return null; }
 }
 
 function saveXeroToken(t) {
-  localStorage.setItem(XERO_STORAGE_KEY, JSON.stringify(t));
+  const k = _xeroNsKey();
+  if (!k) return;
+  localStorage.setItem(k, JSON.stringify(t));
 }
 
 function clearXeroToken() {
-  localStorage.removeItem(XERO_STORAGE_KEY);
+  const k = _xeroNsKey();
+  if (!k) return;
+  localStorage.removeItem(k);
 }
 
 // Returns a valid token (auto-refreshes if close to expiry); null if not connected
@@ -272,8 +289,9 @@ async function loadXeroPanel() {
   const labelEl = document.getElementById('xeroFinanceSectionLabel');
   if (!panelEl) return;
 
-  const stored = localStorage.getItem(XERO_STORAGE_KEY);
-  console.log('[xero] loadXeroPanel called. localStorage xeroToken:', stored);
+  const _xk = _xeroNsKey();
+  const stored = _xk ? localStorage.getItem(_xk) : null;
+  console.log('[xero] loadXeroPanel called. token present:', !!stored);
 
   const t = await getValidXeroToken();
   if (!t) {
@@ -375,7 +393,7 @@ async function loadXeroPanel() {
         url.searchParams.delete('state');
         window.history.replaceState({}, '', url.toString());
         updateXeroSettingsUI();
-        console.log('[xero] Token saved after main-window redirect. localStorage:', localStorage.getItem(XERO_STORAGE_KEY));
+        console.log('[xero] Token saved after main-window redirect. present:', !!loadXeroToken());
       });
     }
   });

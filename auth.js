@@ -110,6 +110,14 @@
         wipeNamespacedFor(old);
         console.info('[auth] user changed in tab — wiped previous uid cache');
       }
+      // ALWAYS wipe non-namespaced base keys when claiming a uid. They're
+      // orphan legacy data (pre-namespacing era) with no owner stamp — they
+      // could belong to any prior user on this browser. After the full
+      // namespacing rollout, no module writes to base keys, so wiping them
+      // doesn't lose anything the current user needs.
+      CACHE_BASE_KEYS.forEach(base => {
+        try { localStorage.removeItem(base); } catch (_) {}
+      });
       try { sessionStorage.setItem(CURRENT_UID_KEY, uid); } catch (_) {}
     } else {
       // Logging out / no session — wipe everything stored for the prior uid
