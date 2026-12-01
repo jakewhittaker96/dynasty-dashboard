@@ -11,8 +11,12 @@
 
 (function initRunningCosts() {
   const KEY = 'dynastyRunningCosts';
-  const SUPER_PCT     = 11.5;   // Australian super guarantee
-  const WORKCOVER_PCT = 8.6;    // Workcover + income protection
+  // Australian super guarantee: 12% from 1 July 2025. Stored on state so the
+  // user can override and the next rate change doesn't require a code edit.
+  const DEFAULT_SUPER_PCT     = 12;
+  // Workcover + income protection: real premiums vary a lot by employer, so
+  // this is also on state and editable in the UI.
+  const DEFAULT_WORKCOVER_PCT = 8.6;
 
   // The placeholder defaults the user starts with — their real numbers as
   // provided. They'll tweak these to match their actual business.
@@ -31,6 +35,8 @@
       { id: 'p-4', name: 'Jhy (apprentice)',     annual: 43868,  superIncluded: false },
       { id: 'p-5', name: 'Alex (apprentice)',    annual: 69264,  superIncluded: false },
     ],
+    superPct:        DEFAULT_SUPER_PCT,
+    workcoverPct:    DEFAULT_WORKCOVER_PCT,
     fixedCosts: [
       { id: 'f-0',  name: 'Public liability insurance',          annual: 2600 },
       { id: 'f-1',  name: 'Vehicle repayments',                  annual: 22000 },
@@ -78,6 +84,9 @@
     if (Array.isArray(parsed.fixedCosts)) base.fixedCosts = parsed.fixedCosts;
     if (parsed.hoursPerDay)              base.hoursPerDay     = +parsed.hoursPerDay || 8;
     if (parsed.marginTargetPct != null)  base.marginTargetPct = +parsed.marginTargetPct;
+    if (parsed.superPct != null)         base.superPct        = +parsed.superPct;
+    if (parsed.workcoverPct != null)     base.workcoverPct    = +parsed.workcoverPct;
+    if (parsed.updatedAt != null)        base.updatedAt       = +parsed.updatedAt || 0;
     return base;
   }
 
@@ -112,6 +121,11 @@
     userHasInteracted = true;
     const k = nsKey();
     if (!k) return;   // no UID = no save (and the screen showed empty anyway)
+    // Stamp updatedAt so sync can resolve races: whichever side has the
+    // newer timestamp wins. Without this, the periodic cloud fetch (via the
+    // nav "Last updated" refresh or SIGNED_IN callback) overwrites freshly
+    // added local rows with the older cloud snapshot.
+    state.updatedAt = Date.now();
     try { localStorage.setItem(k, JSON.stringify(state)); } catch (_) {}
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = setTimeout(() => { pushToSupabase().catch(() => {}); }, 600);
@@ -175,28 +189,47 @@
     }
   }
 
-  // Reconcile: cloud wins if it has data and the user hasn't typed yet.
-  // Else if cloud is empty and local has data → migrate local up.
+  // Reconcile cloud vs local using updatedAt timestamps. The periodic
+  // "Last updated" refresh in the nav re-enters this path, so we cannot let
+  // cloud blindly overwrite local — a freshly added row (or any edit whose
+  // 600ms cloud-push debounce hadn't fired before a reload) would vanish.
+  // Rule: whichever side has the newer updatedAt wins. Ties and missing
+  // timestamps default to trusting local, so saved user data always beats
+  // defaults and cross-device cloud data only replaces local when it's
+  // genuinely newer.
   async function syncFromSupabase() {
     if (!window.sb) return;
     const cloudData = await fetchFromSupabase();
-    if (cloudData) {
-      // Race protection: if the user has started editing while we were
-      // fetching, their in-flight edit is queued for cloud-push by save() —
-      // don't overwrite it.
-      if (userHasInteracted) return;
+    if (userHasInteracted) return;
+
+    const localSaved = isSavedSetup();
+    const localUpdatedAt = (state && +state.updatedAt) || 0;
+    const cloudUpdatedAt = (cloudData && +cloudData.updatedAt) || 0;
+
+    if (cloudData && cloudUpdatedAt > localUpdatedAt) {
+      // Cloud is strictly newer — pull it down.
       state = applyDefaults(cloudData);
       const k = nsKey();
       if (k) {
         try { localStorage.setItem(k, JSON.stringify(state)); } catch (_) {}
       }
       if (rendered) { mountView(); refreshAll(); }
-    } else if (isSavedSetup()) {
+      return;
+    }
+
+    if (!cloudData && localSaved) {
       // Cloud empty + local has data under this user's namespace → one-shot
       // migration. With per-user namespacing, isSavedSetup() is true ONLY
       // for the current uid's namespaced key, so we can't accidentally
       // upload another user's cache under this account.
       state = state || load();
+      pushToSupabase().catch(() => {});
+      return;
+    }
+
+    if (cloudData && localSaved && localUpdatedAt > cloudUpdatedAt) {
+      // Local is newer than cloud (e.g. a save happened while offline, or
+      // the debounced push hadn't fired before the last reload). Push up.
       pushToSupabase().catch(() => {});
     }
   }
@@ -211,8 +244,10 @@
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
   // ── Core computation ──────────────────────────────────────────────────────
-  function compute() {
-    const wy = state.workingYear;
+  // Pure function — takes state, returns derived values. Kept pure so it can
+  // be exercised by runningcosts.test.js without a DOM.
+  function compute(st) {
+    const wy = st.workingYear;
     const totalWeekdays = 52 * 5; // 260
     const leaveDays  = (+wy.annualLeaveWeeks || 0) * 5;
     const sickDays   = +wy.sickDays || 0;
@@ -221,27 +256,38 @@
     const workingDays  = Math.max(1, totalWeekdays - leaveDays - sickDays - pubDays - rainDays);
     const workingWeeks = workingDays / 5;
 
+    const superPct    = (st.superPct    != null) ? +st.superPct    : DEFAULT_SUPER_PCT;
+    const workcoverPct = (st.workcoverPct != null) ? +st.workcoverPct : DEFAULT_WORKCOVER_PCT;
+
     let wages = 0, oncosts = 0;
-    state.team.forEach(p => {
+    st.team.forEach(p => {
       const ann = +p.annual || 0;
       wages += ann;
-      if (!p.superIncluded) {
-        oncosts += ann * SUPER_PCT     / 100;
-        oncosts += ann * WORKCOVER_PCT / 100;
+      // Workcover is payable on gross wages regardless of whether the figure
+      // the user typed is super-inclusive, so it always applies. The
+      // checkbox controls super only. On a super-inclusive row we strip the
+      // already-included super out of `ann` to get the base wage before
+      // applying the workcover rate.
+      if (p.superIncluded) {
+        const baseWage = ann / (1 + superPct / 100);
+        oncosts += baseWage * workcoverPct / 100;
+      } else {
+        oncosts += ann * superPct     / 100;
+        oncosts += ann * workcoverPct / 100;
       }
     });
 
-    const fixed = state.fixedCosts.reduce((s, f) => s + (+f.annual || 0), 0);
+    const fixed = st.fixedCosts.reduce((s, f) => s + (+f.annual || 0), 0);
     const total = wages + oncosts + fixed;
 
-    const hoursPerDay = +state.hoursPerDay || 8;
+    const hoursPerDay = +st.hoursPerDay || 8;
     const costPerDay   = total / workingDays;
     const costPerWeek  = costPerDay * 5;
     const costPerMonth = total / 12;
     const costPerYear  = total;
     const costPerHour  = costPerDay / hoursPerDay;
 
-    const margin = (+state.marginTargetPct || 0) / 100;
+    const margin = (+st.marginTargetPct || 0) / 100;
     // To hit margin M: price = cost / (1 - M)
     const targetPerDay = margin >= 1 ? Infinity : costPerDay / (1 - margin);
     const targetProfitPerDay = targetPerDay - costPerDay;
@@ -267,7 +313,7 @@
     // "set this up properly" prompt.
     getDerived() {
       state = load();
-      const c = compute();
+      const c = compute(state);
       if (!c.costPerDay || c.costPerDay <= 0) return null;
       return {
         costPerDay:         c.costPerDay,
@@ -392,10 +438,24 @@
           </summary>
           <div class="rc-section-body">
             <p class="rc-help">
-              For wages that <em>don&rsquo;t</em> already include super, Dynasty adds
-              <strong>${SUPER_PCT}% super</strong> and <strong>${WORKCOVER_PCT}% workcover &amp; income protection</strong>
-              for you. If a wage already includes super, tick the box so we don&rsquo;t add it twice.
+              For wages that <em>don&rsquo;t</em> already include super, Dynasty adds super on top.
+              Workcover &amp; income protection is charged on every wage, whether super was baked in
+              or not. If a wage already includes super, tick the box so we don&rsquo;t add it twice
+              &mdash; we&rsquo;ll still apply workcover to the underlying wage.
             </p>
+
+            <div class="rc-rates-grid">
+              <div class="rc-rates-cell">
+                <label class="rc-row-lbl" for="rcSuperPct">Super rate (%)</label>
+                <input type="number" class="rc-input" id="rcSuperPct" min="0" max="30" step="0.1" />
+                <span class="rc-rates-note">AU super guarantee &mdash; 12% from 1 Jul 2025.</span>
+              </div>
+              <div class="rc-rates-cell">
+                <label class="rc-row-lbl" for="rcWorkcoverPct">Workcover + income protection (%)</label>
+                <input type="number" class="rc-input" id="rcWorkcoverPct" min="0" max="30" step="0.1" />
+                <span class="rc-rates-note">Your actual premium varies &mdash; check your renewal.</span>
+              </div>
+            </div>
 
             <div class="rc-person-rows" id="rcTeamRows"></div>
             <button type="button" class="rc-add-btn" id="rcAddPerson">+ Add person</button>
@@ -527,6 +587,10 @@
     container.querySelector('#rcRain').value  = state.workingYear.rainedDays;
     container.querySelector('#rcHours').value = state.hoursPerDay;
     container.querySelector('#rcMargin').value= state.marginTargetPct;
+    const superEl    = container.querySelector('#rcSuperPct');
+    const workcovEl  = container.querySelector('#rcWorkcoverPct');
+    if (superEl)   superEl.value   = (state.superPct    != null) ? state.superPct    : DEFAULT_SUPER_PCT;
+    if (workcovEl) workcovEl.value = (state.workcoverPct != null) ? state.workcoverPct : DEFAULT_WORKCOVER_PCT;
     renderTeam();
     renderFixed();
   }
@@ -550,6 +614,14 @@
     container.querySelector('#rcRain' )?.addEventListener('input', e => { state.workingYear.rainedDays      = +e.target.value || 0; save(); refreshAll(); });
     container.querySelector('#rcHours')?.addEventListener('input', e => { state.hoursPerDay      = +e.target.value || 8;  save(); refreshAll(); });
     container.querySelector('#rcMargin')?.addEventListener('input',e => { state.marginTargetPct  = +e.target.value || 0;  save(); refreshAll(); });
+    container.querySelector('#rcSuperPct')?.addEventListener('input', e => {
+      state.superPct = Math.max(0, +e.target.value || 0);
+      save(); refreshAll();
+    });
+    container.querySelector('#rcWorkcoverPct')?.addEventListener('input', e => {
+      state.workcoverPct = Math.max(0, +e.target.value || 0);
+      save(); refreshAll();
+    });
 
     // Delegated input for team rows
     container.addEventListener('input', e => {
@@ -628,7 +700,7 @@
   // LIVE REFRESH (recompute + paint every output)
   // ─────────────────────────────────────────────────────────────────────────
   function refreshAll() {
-    const c = compute();
+    const c = compute(state);
     setText('rcWorkingDays',  Math.round(c.workingDays));
     setText('rcWorkingWeeks', Math.round(c.workingWeeks));
     setText('rcWagesTotal',   fmt(c.wages));
@@ -685,5 +757,12 @@
     // Catch the "session already restored from localStorage at script load"
     // case — onAuthStateChange may have already fired before we subscribed.
     syncFromSupabase().catch(() => {});
+  }
+
+  // Expose pure helpers for Node-side testing (runningcosts.test.js).
+  // In a browser `module` is undefined, so this is a no-op.
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { compute, DEFAULTS, applyDefaults,
+                       DEFAULT_SUPER_PCT, DEFAULT_WORKCOVER_PCT };
   }
 })();
